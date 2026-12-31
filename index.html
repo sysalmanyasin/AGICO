@@ -1,0 +1,73 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AGICO Claims</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap">
+<style>
+:root{--bg:#f1f5f4;--paper:#fff;--ink:#10302b;--mute:#52706a;--line:#c9d9d5;--blue:#1d4e89;--amber:#9a5700;--red:#a3262a;--green:#0b6e4f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1a18;--paper:#132724;--ink:#e4f0ed;--mute:#98b3ad;--line:#294541;--blue:#8bbcf5;--amber:#f0b45a;--red:#ff9296;--green:#63d3a8;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
+main{max-width:60rem;margin:auto;padding:1rem}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;border-bottom:2px solid var(--ink);padding-bottom:.6rem}
+h1{font-size:1.6rem;font-weight:800;margin:0}h2{font-size:1.15rem;margin:1.6rem 0 .4rem}
+button,input,select{font:inherit;padding:.5rem .8rem;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink)}
+button{cursor:pointer;font-weight:600}.go{background:var(--ink);color:var(--bg)}
+.pipe{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:2px;margin:1rem 0}
+.pipe button{text-align:left;border:0;border-top:6px solid var(--c);border-radius:0}.pipe b{display:block;font-size:1.3rem}.pipe button[aria-pressed=true]{outline:2px solid var(--ink)}
+.wrap{overflow-x:auto;background:var(--paper)}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:.55rem .7rem;border-bottom:1px solid var(--line);white-space:nowrap}.n{text-align:right}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin:.5rem 0}.row input{flex:1}
+</style>
+<main id="app">Loading…</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://andbutnjkymspktcwgft.supabase.co','sb_publishable_51GhhV5b_ikNt2oV-10sBw_BSVB6a54');
+const app=document.getElementById('app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const rs=n=>'Rs '+Math.round(n).toLocaleString('en-PK');
+const STAGES=[['Not checked','--mute'],['Pending bill','--amber'],['UNDER PROCESS','--blue'],['CLEARED FOR PAYMENT','--blue'],['CHEQUE GENERATED','--green'],['REJECTED','--red'],['Not found','--red']];
+let me,branches,claims,filter={branch:0,stage:'',q:''};
+const code=new URLSearchParams(location.search).get('join');
+if(code)sessionStorage.setItem('join',code);
+
+async function all(table,cols){let out=[];for(let i=0;;i+=1000){const{data,error}=await db.from(table).select(cols).range(i,i+999);if(error)throw error;out=out.concat(data);if(data.length<1000)return out}}
+function page(title,body,signedIn=true){app.innerHTML=`<header><h1>${esc(title)}</h1>${signedIn?'<button id="out">Sign out</button>':''}</header>${body}`;
+  const o=document.getElementById('out');if(o)o.onclick=async()=>{await db.auth.signOut();location.reload()}}
+
+async function start(){
+  const{data:{session}}=await db.auth.getSession();
+  if(!session){page('AGICO Claims','<p>See your branch’s claims and where each payment has reached.</p><button class="go" id="in">Sign in with Google</button>',false);
+    document.getElementById('in').onclick=()=>db.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.href}});return}
+  const join=sessionStorage.getItem('join');
+  if(join){const{error}=await db.rpc('join_branch',{p_code:join});sessionStorage.removeItem('join');if(error)return page('Could not join',`<p>${esc(error.message)}</p>`)}
+  branches=(await all('branches','*')).sort((a,b)=>a.id-b.id);
+  me=(await all('members','*')).find(m=>m.user_id===session.user.id);
+  if(!me)return page('No branch yet',`<p>Open the invite link your admin sent for your branch. You are signed in as ${esc(session.user.email)}.</p>`);
+  if(!me.approved)return page('Waiting for approval',`<p>Your admin needs to approve ${esc(me.email)}. Reload this page after that.</p>`);
+  const[c,s]=await Promise.all([all('claims','*'),all('portal_status','*')]);
+  const by=Object.fromEntries(s.map(x=>[x.claim_no,x]));
+  claims=c.map(x=>({...x,p:by[x.claim_no]||{},stage:by[x.claim_no]?.portal_status||'Not checked'})).sort((a,b)=>b.claim_date.localeCompare(a.claim_date));
+  render();if(me.is_admin)admin();
+}
+const bname=id=>branches.find(b=>b.id===id)?.name||'';
+function render(){
+  const mine=claims.filter(c=>!filter.branch||c.branch_id===filter.branch);
+  page(me.is_admin?'All branches':bname(me.branch_id),`<div class="pipe">${STAGES.map(([s,col])=>{const a=mine.filter(c=>c.stage===s);return `<button style="--c:var(${col})" data-s="${s}" aria-pressed="${filter.stage===s}">${s[0]+s.slice(1).toLowerCase()}<b>${rs(a.reduce((t,c)=>t+Number(c.amount||0),0))}</b>${a.length} claims</button>`}).join('')}</div>
+  <div id="admin"></div>
+  <div class="row"><input id="q" placeholder="Search claim number or patient" aria-label="Search claims" value="${esc(filter.q)}">${me.is_admin?`<select id="b" aria-label="Branch"><option value="0">All branches</option>${branches.map(b=>`<option value="${b.id}" ${filter.branch===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select>`:''}</div>
+  <div class="wrap" id="list"></div>`);
+  app.querySelectorAll('[data-s]').forEach(el=>el.onclick=()=>{filter.stage=filter.stage===el.dataset.s?'':el.dataset.s;render();if(me.is_admin)admin()});
+  document.getElementById('q').oninput=e=>{filter.q=e.target.value;list()};
+  const b=document.getElementById('b');if(b)b.onchange=()=>{filter.branch=+b.value;render();admin()};
+  list();
+}
+function list(){
+  const q=filter.q.toLowerCase();
+  const a=claims.filter(c=>(!filter.branch||c.branch_id===filter.branch)&&(!filter.stage||c.stage===filter.stage)&&(c.claim_no+' '+c.patient_name).toLowerCase().includes(q));
+  document.getElementById('list').innerHTML=a.length?`<table><tr><th>Date</th><th>Claim</th><th>Patient</th>${me.is_admin?'<th>Branch</th>':''}<th class="n">Amount</th><th>Status</th><th>Cheque</th></tr>${a.slice(0,200).map(c=>`<tr><td>${c.claim_date}</td><td>${c.claim_no}</td><td>${esc(c.patient_name)}</td>${me.is_admin?`<td>${esc(bname(c.branch_id))}</td>`:''}<td class="n">${rs(c.amount||0)}</td><td>${esc(c.stage)}</td><td>${esc(c.p.cheque_no)}</td></tr>`).join('')}</table>${a.length>200?`<p>Showing 200 of ${a.length}. Search to narrow the list.</p>`:''}`:'<p>No claims here yet. They appear after the branch mailbox is connected and synced.</p>';
+}
+async function admin(){
+  const[members,codes]=await Promise.all([all('members','*'),db.rpc('invite_codes').then(r=>r.data||[])]);
+  const box=document.getElementById('admin');
+  box.innerHTML=`<h2>Branch users</h2><div class="wrap"><table>${branches.map(b=>{const m=members.find(x=>x.branch_id===b.id);return `<tr><td>${esc(b.name)}</td><td>${m?esc(m.email):'No user yet'}</td><td>${!m?`<button data-copy="${codes.find(c=>c.branch_id===b.id)?.code}">Copy invite link</button>`:m.approved?'Approved':`<button class="go" data-ok="${m.user_id}">Approve</button> <button data-no="${m.user_id}">Reject</button>`}</td></tr>`}).join('')}</table></div><h2>Claims</h2>`;
+  box.querySelectorAll('[data-copy]').forEach(el=>el.onclick=async()=>{await navigator.clipboard.writeText(location.origin+location.pathname+'?join='+el.dataset.copy);el.textContent='Link copied'});
+  box.querySelectorAll('[data-ok],[data-no]').forEach(el=>el.onclick=async()=>{await db.rpc('review_member',{p_user:el.dataset.ok||el.dataset.no,p_approve:!!el.dataset.ok});admin()});
+}
+start().catch(e=>page('Could not load',`<p>${esc(e.message)}. Reload the page to try again.</p>`));
+</script></html>
