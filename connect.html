@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect Gmail</title>
+<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:auto;padding:1rem}button{font:inherit;font-weight:600;padding:.6rem 1rem}</style>
+<h1>Branch mailbox</h1><p id="msg">Loading…</p><button id="go" hidden>Connect Gmail</button><p><a href="./">Back to claims</a></p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://andbutnjkymspktcwgft.supabase.co','sb_publishable_51GhhV5b_ikNt2oV-10sBw_BSVB6a54');
+const msg=document.getElementById('msg'),go=document.getElementById('go');
+async function call(body){
+  const{data,error}=await db.functions.invoke('gmail-connect',{body});
+  if(error){const d=await error.context?.json?.().catch(()=>null);throw new Error(d?.error||error.message)}
+  return data;
+}
+async function start(){
+  const q=new URLSearchParams(location.search);
+  const{data:{session}}=await db.auth.getSession();
+  if(!session){msg.textContent='Sign in on the claims page first.';return}
+  go.hidden=false;
+  go.onclick=async()=>{try{location.href=(await call({})).url}catch(e){msg.textContent=e.message}};
+  if(q.has('code')||q.has('error')){
+    history.replaceState(null,'',location.pathname);
+    if(q.has('error')){msg.textContent='Gmail was not connected. Try again.';return}
+    msg.textContent='Connecting…';
+    await call({code:q.get('code'),state:q.get('state')});
+  }
+  const{data:me}=await db.from('members').select('branch_id').eq('user_id',session.user.id).maybeSingle();
+  const{data:box}=await db.from('mailboxes').select('email').eq('branch_id',me?.branch_id??0).maybeSingle();
+  msg.textContent=box?'Connected: '+box.email:'No mailbox connected yet. Choose the one that receives AGICO mail.';
+  if(box)go.textContent='Reconnect Gmail';
+}
+start().catch(e=>msg.textContent=e.message);
+</script></html>
