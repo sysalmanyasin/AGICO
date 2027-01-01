@@ -1,14 +1,21 @@
 // The caller's Supabase session is checked below, so gateway JWT checking is off.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 
-const APP = 'https://sysalmanyasin.github.io/AGICO/connect.html';
+// Both addresses the site is served from. Each needs its redirect URI in the Google client.
+const APPS: Record<string, string> = {
+  'https://agico.duapharma.com': 'https://agico.duapharma.com/connect.html',
+  'https://sysalmanyasin.github.io': 'https://sysalmanyasin.github.io/AGICO/connect.html',
+};
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
-const cors = { 'Access-Control-Allow-Origin': 'https://sysalmanyasin.github.io', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info' };
-const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
 const enc = new TextEncoder();
 const b64 = (a: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(a)));
 
 Deno.serve(async (req) => {
+  const asked = req.headers.get('origin') ?? '';
+  const origin = Object.hasOwn(APPS, asked) ? asked : 'https://agico.duapharma.com';
+  const APP = APPS[origin];
+  const cors = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', Vary: 'Origin' };
+  const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
   const id = Deno.env.get('GOOGLE_CLIENT_ID'), secret = Deno.env.get('GOOGLE_CLIENT_SECRET'), key = Deno.env.get('TOKEN_KEY');
   if (!id || !secret || !key || key.length < 32) return reply({ error: 'Gmail connection is not set up yet.' }, 500);

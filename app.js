@@ -1,0 +1,190 @@
+import {join,filterClaims,stageTotals,totals} from './claims.js';
+
+const db=supabase.createClient('https://andbutnjkymspktcwgft.supabase.co','sb_publishable_51GhhV5b_ikNt2oV-10sBw_BSVB6a54');
+// DUA's own PDF writer, pinned to one commit.
+const PDF_LIB='https://cdn.jsdelivr.net/gh/sysalmanyasin/dua@0b3b98588780b67083688ed3955002793effc6a0/js/shared/pdf.js';
+const app=document.getElementById('app'),$=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=n=>Math.round(n).toLocaleString('en-PK');
+const rs=n=>'Rs '+num(n);
+const plural=n=>`${num(n)} claim${n===1?'':'s'}`;
+const day=d=>new Date(d+'T12:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+const when=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Karachi'});
+const monthName=m=>new Date(m+'-15').toLocaleString('en-GB',{month:'long',year:'numeric'});
+const label=s=>s?s[0]+s.slice(1).toLowerCase():'';
+const COLOURS={'Not checked':'none','Pending bill':'pending','UNDER PROCESS':'process','CLEARED FOR PAYMENT':'cleared','CHEQUE GENERATED':'cheque',REJECTED:'rejected','Not found':'lost'};
+const colour=s=>`--c:var(--s-${COLOURS[s]||'none'})`;
+const PAGE=100;
+
+let me,branches,claims,boxes=[],members=[],codes=[],view='claims',limit=PAGE,showMore=false;
+const blank={q:'',stage:'',from:'',to:'',min:'',max:''};
+const filter={branch:0,month:'',...blank};
+
+const code=new URLSearchParams(location.search).get('join');
+if(code)sessionStorage.setItem('join',code);
+
+// Ordered by a unique column, so paging past 1000 rows never repeats or skips one.
+async function all(table,cols,key){let out=[];for(let i=0;;i+=1000){const{data,error}=await db.from(table).select(cols).order(key).range(i,i+999);if(error)throw error;out=out.concat(data);if(data.length<1000)return out}}
+
+const signOut=async()=>{await db.auth.signOut();location.reload()};
+function notice(title,body,signedIn=true){
+  app.innerHTML=`<section class="card-page"><h1>${esc(title)}</h1>${body}${signedIn?'<button id="out">Sign out</button>':''}</section>`;
+  if($('out'))$('out').onclick=signOut;
+}
+
+async function start(){
+  const{data:{session}}=await db.auth.getSession();
+  if(!session){notice('AGICO Claims','<p>See your branch’s claims and where each payment has reached.</p><button class="primary" id="in">Sign in with Google</button>',false);
+    $('in').onclick=()=>db.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.href}});return}
+  const invite=sessionStorage.getItem('join');
+  if(invite){const{error}=await db.rpc('join_branch',{p_code:invite});sessionStorage.removeItem('join');if(error)return notice('Could not join',`<p>${esc(error.message)}</p>`)}
+  branches=await all('branches','*','id');
+  me=(await all('members','*','user_id')).find(m=>m.user_id===session.user.id);
+  if(!me)return notice('No branch yet',`<p>Open the invite link your admin sent for your branch. You are signed in as ${esc(session.user.email)}.</p>`);
+  if(!me.approved)return notice('Waiting for approval',`<p>Your admin needs to approve ${esc(me.email)}. Reload this page after that.</p>`);
+  const[c,s,m]=await Promise.all([all('claims','*','id'),all('portal_status','*','claim_no'),all('mailboxes','branch_id,email,last_synced_at,error','branch_id')]);
+  boxes=m;claims=join(c,s);
+  if(me.is_admin)await loadUsers();
+  shell();
+}
+async function loadUsers(){[members,codes]=await Promise.all([all('members','*','user_id'),db.rpc('invite_codes').then(r=>r.data||[])])}
+const bname=id=>branches.find(b=>b.id===id)?.name||'';
+const shown=()=>filterClaims(claims,filter);
+
+function mailLine(){
+  const box=boxes.find(b=>b.branch_id===me.branch_id);
+  if(!box)return me.branch_id?'<p><a href="connect.html">Connect Gmail</a> to bring in your claims.</p>':'';
+  if(box.error)return '<p class="bad">Your mail stopped syncing. <a href="connect.html">Reconnect Gmail</a></p>';
+  const min=box.last_synced_at?Math.round((Date.now()-new Date(box.last_synced_at))/60000):null;
+  const ago=min===null?'':min<1?', checked just now':min<60?`, checked ${min} min ago`:`, checked ${when(box.last_synced_at)}`;
+  return `<p>${esc(box.email)}${ago} · <a href="connect.html">Change mailbox</a></p>`;
+}
+
+function shell(){
+  const months=[...new Set(claims.map(c=>c.claim_date.slice(0,7)))];
+  const waiting=members.filter(m=>!m.approved).length;
+  const tabs=[['claims','Claims'],['reports','Reports'],...(me.is_admin?[['branches','Branches']]:[])];
+  app.innerHTML=`<header class="top"><div class="wrap">
+    <div class="bar"><div class="name"><h1>AGICO Claims${me.is_admin?'':', '+esc(bname(me.branch_id))}</h1>${mailLine()}</div>
+    ${me.is_admin?`<select id="b" aria-label="Branch"><option value="0">All branches</option>${branches.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select>`:''}
+    <select id="m" aria-label="Month"><option value="">All months</option>${months.map(m=>`<option value="${m}">${monthName(m)}</option>`).join('')}</select>
+    <button class="quiet" id="out">Sign out</button></div>
+    <nav aria-label="Views">${tabs.map(([v,t])=>`<button data-view="${v}">${t}${v==='branches'&&waiting?`<span class="badge" title="Waiting for approval">${waiting}</span>`:''}</button>`).join('')}</nav>
+  </div></header><main class="wrap" id="main"></main>`;
+  $('out').onclick=signOut;
+  $('m').value=filter.month;$('m').onchange=e=>{filter.month=e.target.value;limit=PAGE;draw()};
+  if($('b')){$('b').value=filter.branch;$('b').onchange=e=>{filter.branch=+e.target.value;limit=PAGE;draw()}}
+  app.querySelectorAll('[data-view]').forEach(el=>el.onclick=()=>{view=el.dataset.view;draw()});
+  draw();
+}
+
+function draw(){
+  app.querySelectorAll('[data-view]').forEach(el=>el.dataset.view===view?el.setAttribute('aria-current','page'):el.removeAttribute('aria-current'));
+  ({claims:claimsView,reports:reportsView,branches:branchesView})[view]();
+}
+
+function claimsView(){
+  const field=(id,text,type)=>`<label>${text}<input id="${id}" type="${type}" value="${esc(filter[id])}"${type==='number'?' min="0" inputmode="numeric"':''}></label>`;
+  $('main').innerHTML=`<section class="summary" id="summary"></section>
+  <div class="stages" id="stages" role="group" aria-label="Filter by status"></div>
+  <div class="tools"><input id="q" type="search" placeholder="Patient, employee, folio or claim number" aria-label="Search claims" value="${esc(filter.q)}">
+    <button id="more" aria-expanded="${showMore}">More filters</button><button id="xl">Download Excel</button><button id="pdf">Download PDF</button></div>
+  <div class="more" id="extra" ${showMore?'':'hidden'}>${field('from','From date','date')}${field('to','To date','date')}${field('min','Amount from','number')}${field('max','Amount up to','number')}<button class="quiet" id="clear">Clear filters</button></div>
+  <div id="list"></div>`;
+  ['q','from','to','min','max'].forEach(k=>$(k).oninput=e=>{filter[k]=e.target.value;limit=PAGE;update()});
+  $('more').onclick=()=>{showMore=!showMore;$('extra').hidden=!showMore;$('more').setAttribute('aria-expanded',showMore)};
+  $('clear').onclick=()=>{Object.assign(filter,blank);limit=PAGE;claimsView()};
+  $('xl').onclick=excel;
+  $('pdf').onclick=()=>pdf().catch(()=>alert('Could not make the PDF. Check the connection and try again.'));
+  update();
+}
+
+// Redraws the parts that follow the filters, leaving the inputs (and the cursor) alone.
+function update(){
+  const base=filterClaims(claims,{...filter,stage:''}),stages=stageTotals(base),t=totals(base);
+  $('summary').innerHTML=`<div class="figure">${rs(t.unpaid)}</div><p>not yet paid, from ${plural(t.count)} worth ${rs(t.amount)}</p>
+    <div class="track" role="img" aria-label="${esc(stages.filter(s=>s.count).map(s=>`${label(s.stage)} ${rs(s.amount)}`).join(', ')||'No claims')}">${stages.filter(s=>s.amount>0).map(s=>`<span style="${colour(s.stage)};flex:${s.amount} 1 0" title="${esc(label(s.stage))}: ${rs(s.amount)}"></span>`).join('')}</div>`;
+  $('stages').innerHTML=[{stage:'',count:t.count,amount:t.amount},...stages].map(s=>`<button style="${s.stage?colour(s.stage):'--c:var(--accent)'}" data-s="${esc(s.stage)}" aria-pressed="${filter.stage===s.stage}"><span>${s.stage?esc(label(s.stage)):'All claims'}</span><b>${rs(s.amount)}</b><small>${plural(s.count)}</small></button>`).join('');
+  $('stages').querySelectorAll('button').forEach(el=>el.onclick=()=>{const s=el.dataset.s;filter.stage=filter.stage===s?'':s;limit=PAGE;update();$('stages').querySelector(`[data-s="${CSS.escape(s)}"]`).focus()});
+  list();
+}
+
+function list(){
+  const a=shown(),box=$('list');
+  box.innerHTML=`<p class="count" role="status">${plural(a.length)}, ${rs(totals(a).amount)}</p>
+  <div class="sheet">${a.length?a.slice(0,limit).map((c,i)=>`<div class="claim"><button data-i="${i}" aria-expanded="false">
+    <strong>${esc(c.patient_name||'Patient not read')}</strong><span class="amount">${rs(c.amount)}</span>
+    <small>${day(c.claim_date)} · ${esc(c.claim_no)}${me.is_admin?' · '+esc(bname(c.branch_id)):''}${c.p.cheque_no?' · Cheque '+esc(c.p.cheque_no):''}</small>
+    <span class="status" style="${colour(c.stage)}">${esc(label(c.stage))}</span></button></div>`).join(''):`<p class="empty">No claims match. Clear the search or filters, or choose another month.</p>`}</div>
+  ${a.length>limit?`<button class="load" id="load">Show ${Math.min(PAGE,a.length-limit)} more of ${num(a.length-limit)}</button>`:''}`;
+  box.querySelectorAll('[data-i]').forEach(el=>el.onclick=()=>details(el,a[el.dataset.i]));
+  if($('load'))$('load').onclick=()=>{limit+=PAGE;list()};
+}
+
+async function details(button,c){
+  if(button.nextElementSibling){button.nextElementSibling.remove();button.setAttribute('aria-expanded','false');return}
+  button.setAttribute('aria-expanded','true');
+  const info=document.createElement('div');info.className='info';info.textContent='Loading…';button.after(info);
+  const[e,h]=await Promise.all([db.from('emails').select('sent_at,kind,subject').eq('claim_id',c.id).order('sent_at'),db.from('revisions').select('changed_at,field,old_value,new_value').eq('claim_id',c.id).order('changed_at')]);
+  const fields=[['On portal',c.p.checked_at?`${label(c.stage)}, account ${c.p.portal_account??'-'}, checked ${when(c.p.checked_at)}`:'Not checked'],['Claim number',c.claim_no],['Folio',c.folio],['Employee',c.employee_name],['Patient',c.patient_name],['Employee CNIC',c.employee_cnic],['Patient CNIC',c.patient_cnic]];
+  if(c.p.paid_amount!=null)fields.push(['Paid',rs(c.p.paid_amount)]);
+  const items=(a,fn)=>a?.length?`<ul>${a.map(fn).join('')}</ul>`:'<p class="count">None yet.</p>';
+  info.innerHTML=`<dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'Not read')}</dd>`).join('')}</dl>
+  <h3>E-mails</h3>${items(e.data,m=>`<li>${when(m.sent_at)}, ${esc(m.kind)}: ${esc(m.subject)}</li>`)}
+  <h3>History</h3>${items(h.data,r=>`<li>${when(r.changed_at)}: ${esc(r.field.replace(/_/g,' '))} ${esc(r.old_value??'empty')} → ${esc(r.new_value??'empty')}</li>`)}${e.error||h.error?'<p>Some details could not load.</p>':''}`;
+}
+
+// Report rows. By month follows the branch choice; by branch follows the month choice.
+const row=a=>{const t=totals(a);return{Claims:t.count,Amount:t.amount,Paid:t.paid,Rejected:t.rejected,'Not yet paid':t.unpaid}};
+function byMonth(){const a=filterClaims(claims,{branch:filter.branch});return[...new Set(a.map(c=>c.claim_date.slice(0,7)))].map(m=>({Month:monthName(m),...row(filterClaims(a,{month:m}))}))}
+const byBranch=()=>branches.map(b=>({Branch:b.name,...row(filterClaims(claims,{branch:b.id,month:filter.month}))}));
+
+function table(title,rows){
+  const keys=rows.length?Object.keys(rows[0]):[];
+  return `<h2>${title}</h2><div class="sheet">${rows.length?`<table><tr>${keys.map(k=>`<th>${k}</th>`).join('')}</tr>${rows.map(r=>`<tr>${keys.map((k,i)=>`<td data-label="${k}">${!i?esc(r[k]):k==='Claims'?num(r[k]):rs(r[k])}</td>`).join('')}</tr>`).join('')}</table>`:'<p class="empty">No claims yet.</p>'}</div>`;
+}
+function reportsView(){
+  $('main').innerHTML=(me.is_admin&&!filter.branch?table(`By branch${filter.month?', '+monthName(filter.month):''}`,byBranch()):'')+table(`By month${me.is_admin&&filter.branch?', '+esc(bname(filter.branch)):''}`,byMonth());
+}
+
+function branchesView(){
+  const list=branches.filter(b=>!filter.branch||b.id===filter.branch);
+  $('main').innerHTML=`<h2>Branches</h2><div class="sheet">${list.map(b=>{
+    const m=members.find(x=>x.branch_id===b.id),box=boxes.find(x=>x.branch_id===b.id),t=totals(filterClaims(claims,{branch:b.id,month:filter.month}));
+    return `<div class="branch"><div><strong>${esc(b.name)}</strong><p>${m?esc(m.email):'No user yet'}</p><p class="${box?.error?'bad':''}">${box?(box.error?esc(box.error):'Mail connected'):'Mail not connected'}</p></div>
+    <div><strong>${rs(t.unpaid)}</strong><p>not yet paid, ${plural(t.count)}</p></div>
+    <div class="actions">${!m?`<button data-copy="${esc(codes.find(c=>c.branch_id===b.id)?.code)}">Copy invite link</button>`:m.approved?'':`<button class="primary" data-ok="${m.user_id}">Approve</button><button data-no="${m.user_id}">Reject</button>`}<button class="quiet" data-see="${b.id}">View claims</button></div></div>`}).join('')}</div>`;
+  const main=$('main');
+  main.querySelectorAll('[data-see]').forEach(el=>el.onclick=()=>{filter.branch=+el.dataset.see;$('b').value=filter.branch;view='claims';limit=PAGE;draw();scrollTo(0,0)});
+  main.querySelectorAll('[data-copy]').forEach(el=>el.onclick=async()=>{const url=location.origin+location.pathname+'?join='+el.dataset.copy;try{await navigator.clipboard.writeText(url);el.textContent='Link copied'}catch{prompt('Copy this invite link',url)}});
+  main.querySelectorAll('[data-ok],[data-no]').forEach(el=>el.onclick=async()=>{const{error}=await db.rpc('review_member',{p_user:el.dataset.ok||el.dataset.no,p_approve:!!el.dataset.ok});if(error)return alert('Could not save that. '+error.message);await loadUsers();shell()});
+}
+
+function excel(){
+  const rows=shown().map(c=>({Date:c.claim_date,Claim:c.claim_no,Folio:c.folio||'',Employee:c.employee_name||'',Patient:c.patient_name||'','Employee CNIC':c.employee_cnic||'','Patient CNIC':c.patient_cnic||'',Branch:bname(c.branch_id),Amount:c.amount,Status:label(c.stage),Cheque:c.p.cheque_no||'',Paid:c.p.paid_amount==null?'':Number(c.p.paid_amount)}));
+  const book=XLSX.utils.book_new();
+  const add=(name,data,widths)=>{const sheet=XLSX.utils.json_to_sheet(data);sheet['!cols']=widths.map(wch=>({wch}));XLSX.utils.book_append_sheet(book,sheet,name)};
+  add('Claims',rows,[11,18,8,24,28,17,17,20,11,20,14,11]);
+  add('By month',byMonth(),[18,8,12,12,12,14]);
+  if(me.is_admin&&!filter.branch)add('By branch',byBranch(),[22,8,12,12,12,14]);
+  XLSX.writeFile(book,`agico-claims-${filter.month||'all'}.xlsx`);
+}
+// Same A4 landscape layout as DUA. CNICs are left out; the Excel file has them.
+async function pdf(){
+  const{Pdf}=await import(PDF_LIB);
+  const a=shown(),doc=new Pdf({title:'AGICO claims'}),cols=[10,32,70,88,150,230];
+  const line=(p,y,cells)=>cells.forEach((t,i)=>p.text(String(t),cols[i],y,{font:'helv',size:8}));
+  const name=bname(me.is_admin?filter.branch:me.branch_id);
+  for(let start=0;start===0||start<a.length;start+=32){
+    const p=doc.addPage(297,210);
+    p.text(`AGICO claims${name?', '+name:''}: ${a.length}, ${num(totals(a).amount)}`,10,12,{size:11});
+    line(p,20,['Date','Claim number','Folio','Employee','Patient','Amount / status']);
+    a.slice(start,start+32).forEach((c,i)=>line(p,26+i*5.5,[c.claim_date,c.claim_no,c.folio||'-',(c.employee_name||'-').slice(0,34),(c.patient_name||'-').slice(0,44),`${num(c.amount)} ${c.stage}`]));
+  }
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(doc.toBlob());
+  link.download=`agico-claims-${filter.month||'all'}.pdf`;
+  document.body.append(link);link.click();link.remove();
+}
+
+start().catch(e=>notice('Could not load',`<p>${esc(e.message)}. Reload the page to try again.</p>`,false));
