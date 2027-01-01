@@ -2,7 +2,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap">
 <style>
 :root{--bg:#f1f5f4;--paper:#fff;--ink:#10302b;--mute:#52706a;--line:#c9d9d5;--blue:#1d4e89;--amber:#9a5700;--red:#a3262a;--green:#0b6e4f;color-scheme:light}
-@media screen and (prefers-color-scheme:dark){:root{--bg:#0c1a18;--paper:#132724;--ink:#e4f0ed;--mute:#98b3ad;--line:#294541;--blue:#8bbcf5;--amber:#f0b45a;--red:#ff9296;--green:#63d3a8;color-scheme:dark}}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1a18;--paper:#132724;--ink:#e4f0ed;--mute:#98b3ad;--line:#294541;--blue:#8bbcf5;--amber:#f0b45a;--red:#ff9296;--green:#63d3a8;color-scheme:dark}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
 main{max-width:60rem;margin:auto;padding:1rem}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;border-bottom:2px solid var(--ink);padding-bottom:.6rem}
 h1{font-size:1.6rem;font-weight:800;margin:0}h2{font-size:1.05rem;margin:1rem 0 .3rem}a{color:var(--blue)}summary{cursor:pointer;font-weight:600;margin:.8rem 0}
@@ -13,20 +13,25 @@ button{cursor:pointer;font-weight:600}.go{background:var(--ink);color:var(--bg)}
 .wrap{overflow-x:auto;background:var(--paper)}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:.55rem .7rem;border-bottom:1px solid var(--line);white-space:nowrap}.n{text-align:right}
 .row{display:flex;gap:.5rem;flex-wrap:wrap;margin:.5rem 0}.row input{flex:1;min-width:12rem}
-@media print{header button,.row,.pipe,details,.mail{display:none}body{background:#fff;font-size:10px}main{max-width:none;padding:0}th,td{padding:2px 4px;white-space:normal}}
+.link{border:0;padding:0;background:none;color:var(--blue);text-decoration:underline}
+.info td{white-space:normal;background:var(--bg)}dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem 1rem;margin:0}dt{color:var(--mute)}dd{margin:0}ul{margin:.3rem 0;padding-left:1.2rem}
 </style>
 <main id="app">Loading…</main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const db=supabase.createClient('https://andbutnjkymspktcwgft.supabase.co','sb_publishable_51GhhV5b_ikNt2oV-10sBw_BSVB6a54');
+// DUA's own PDF writer, pinned to one commit.
+const PDF_LIB='https://cdn.jsdelivr.net/gh/sysalmanyasin/dua@0b3b98588780b67083688ed3955002793effc6a0/js/shared/pdf.js';
 const app=document.getElementById('app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const rs=n=>'Rs '+Math.round(n).toLocaleString('en-PK');
+const num=n=>Math.round(n).toLocaleString('en-PK');
+const rs=n=>'Rs '+num(n);
+const when=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Karachi'});
 const STAGES=[['Not checked','--mute'],['Pending bill','--amber'],['UNDER PROCESS','--blue'],['CLEARED FOR PAYMENT','--blue'],['CHEQUE GENERATED','--green'],['REJECTED','--red'],['Not found','--red']];
 const label=s=>s[0]+s.slice(1).toLowerCase();
 const monthName=m=>new Date(m+'-15').toLocaleString('en-GB',{month:'long',year:'numeric'});
-let me,branches,claims,boxes=[],members=[],codes=[],filter={branch:0,stage:'',month:'',q:''},printing=false,open={};
+let me,branches,claims,boxes=[],members=[],codes=[],filter={branch:0,stage:'',month:'',q:''},open={};
 const code=new URLSearchParams(location.search).get('join');
 if(code)sessionStorage.setItem('join',code);
 
@@ -47,7 +52,7 @@ async function start(){
   const[c,s,m]=await Promise.all([all('claims','*'),all('portal_status','*'),all('mailboxes','branch_id,email,last_synced_at,error')]);
   boxes=m;
   const by=Object.fromEntries(s.map(x=>[x.claim_no,x]));
-  claims=c.map(x=>({...x,p:by[x.claim_no]||{},stage:by[x.claim_no]?.portal_status||'Not checked'})).sort((a,b)=>b.claim_date.localeCompare(a.claim_date));
+  claims=c.map(x=>({...x,p:by[x.claim_no]||{},stage:by[x.claim_no]?.portal_status||'Not checked'})).sort((a,b)=>b.claim_date.localeCompare(a.claim_date)||b.claim_no.localeCompare(a.claim_no));
   if(me.is_admin)await loadUsers();
   render();
 }
@@ -55,7 +60,7 @@ async function loadUsers(){[members,codes]=await Promise.all([all('members','*')
 const bname=id=>branches.find(b=>b.id===id)?.name||'';
 const ofBranch=()=>claims.filter(c=>!filter.branch||c.branch_id===filter.branch);
 const inBranch=()=>ofBranch().filter(c=>!filter.month||c.claim_date.startsWith(filter.month));
-function shown(){const q=filter.q.toLowerCase();return inBranch().filter(c=>(!filter.stage||c.stage===filter.stage)&&(c.claim_no+' '+(c.patient_name||'')+' '+(c.employee_name||'')).toLowerCase().includes(q))}
+function shown(){const q=filter.q.toLowerCase();return inBranch().filter(c=>(!filter.stage||c.stage===filter.stage)&&[c.claim_no,c.folio,c.patient_name,c.employee_name].join(' ').toLowerCase().includes(q))}
 const sum=a=>a.reduce((t,c)=>t+Number(c.amount||0),0);
 const totals=a=>({Claims:a.length,Amount:sum(a),Paid:sum(a.filter(c=>c.stage==='CHEQUE GENERATED')),Rejected:sum(a.filter(c=>c.stage==='REJECTED')),'Not yet paid':sum(a.filter(c=>c.stage!=='CHEQUE GENERATED'&&c.stage!=='REJECTED'))});
 const byMonth=()=>[...new Set(ofBranch().map(c=>c.claim_date.slice(0,7)))].map(m=>({Month:monthName(m),...totals(ofBranch().filter(c=>c.claim_date.startsWith(m)))}));
@@ -68,10 +73,10 @@ function report(title,rows){
 }
 function mailLine(){
   const box=boxes.find(b=>b.branch_id===me.branch_id);
-  if(!box)return '<p class="mail"><a href="connect.html">Connect Gmail</a> to bring in your claims.</p>';
-  if(box.error)return `<p class="mail" style="color:var(--red)">Your mail stopped syncing. <a href="connect.html">Reconnect Gmail</a></p>`;
+  if(!box)return '<p><a href="connect.html">Connect Gmail</a> to bring in your claims.</p>';
+  if(box.error)return `<p style="color:var(--red)">Your mail stopped syncing. <a href="connect.html">Reconnect Gmail</a></p>`;
   const min=box.last_synced_at?Math.round((Date.now()-new Date(box.last_synced_at))/60000):null;
-  return `<p class="mail">Mail: ${esc(box.email)}${min===null?'':`, checked ${min<1?'just now':min+' min ago'}`}. <a href="connect.html">Change</a></p>`;
+  return `<p>Mail: ${esc(box.email)}${min===null?'':`, checked ${min<1?'just now':min+' min ago'}`}. <a href="connect.html">Change</a></p>`;
 }
 function usersTable(){
   const waiting=members.filter(m=>!m.approved).length;
@@ -84,7 +89,7 @@ function render(){
   <div class="row"><select id="m" aria-label="Month"><option value="">All months</option>${months.map(m=>`<option value="${m}" ${filter.month===m?'selected':''}>${monthName(m)}</option>`).join('')}</select>${me.is_admin?`<select id="b" aria-label="Branch"><option value="0">All branches</option>${branches.map(b=>`<option value="${b.id}" ${filter.branch===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select>`:''}</div>
   <div class="pipe">${STAGES.map(([s,col])=>{const a=mine.filter(c=>c.stage===s);return a.length||filter.stage===s?`<button style="--c:var(${col})" data-s="${s}" aria-pressed="${filter.stage===s}">${label(s)}<b>${rs(sum(a))}</b>${a.length} claims</button>`:''}).join('')}</div>
   <details data-k="reports" ${open.reports?'open':''}><summary>Reports</summary>${me.is_admin&&!filter.branch?report('By branch',byBranch()):''}${report('By month',byMonth())}</details>
-  <div class="row"><input id="q" placeholder="Search claim number or name" aria-label="Search claims" value="${esc(filter.q)}"><button id="xl">Download Excel</button><button id="pdf">Save as PDF</button></div>
+  <div class="row"><input id="q" placeholder="Patient, employee, folio or claim number" aria-label="Search claims" value="${esc(filter.q)}"><button id="xl">Download Excel</button><button id="pdf">Download PDF</button></div>
   <div class="wrap" id="list"></div>`);
   const $=id=>document.getElementById(id);
   app.querySelectorAll('[data-s]').forEach(el=>el.onclick=()=>{filter.stage=filter.stage===el.dataset.s?'':el.dataset.s;render()});
@@ -93,24 +98,51 @@ function render(){
   if($('b'))$('b').onchange=e=>{filter.branch=+e.target.value;render()};
   app.querySelectorAll('details').forEach(d=>d.ontoggle=()=>open[d.dataset.k]=d.open);
   $('xl').onclick=excel;
-  $('pdf').onclick=()=>{printing=true;list();setTimeout(()=>window.print(),100)};
+  $('pdf').onclick=()=>pdf().catch(()=>alert('Could not make the PDF. Check the connection and try again.'));
   app.querySelectorAll('[data-copy]').forEach(el=>el.onclick=async()=>{await navigator.clipboard.writeText(location.origin+location.pathname+'?join='+el.dataset.copy);el.textContent='Link copied'});
   app.querySelectorAll('[data-ok],[data-no]').forEach(el=>el.onclick=async()=>{await db.rpc('review_member',{p_user:el.dataset.ok||el.dataset.no,p_approve:!!el.dataset.ok});await loadUsers();render()});
   list();
 }
-window.onafterprint=()=>{printing=false;list()};
 function excel(){
-  const rows=shown().map(c=>({Date:c.claim_date,Claim:c.claim_no,Patient:c.patient_name||'',Employee:c.employee_name||'',Branch:bname(c.branch_id),Amount:Number(c.amount||0),Status:label(c.stage),Cheque:c.p.cheque_no||'',Paid:c.p.paid_amount==null?'':Number(c.p.paid_amount)}));
+  const rows=shown().map(c=>({Date:c.claim_date,Claim:c.claim_no,Folio:c.folio||'',Employee:c.employee_name||'',Patient:c.patient_name||'','Employee CNIC':c.employee_cnic||'','Patient CNIC':c.patient_cnic||'',Branch:bname(c.branch_id),Amount:Number(c.amount||0),Status:label(c.stage),Cheque:c.p.cheque_no||'',Paid:c.p.paid_amount==null?'':Number(c.p.paid_amount)}));
   const book=XLSX.utils.book_new();
   const add=(name,data,widths)=>{const sheet=XLSX.utils.json_to_sheet(data);sheet['!cols']=widths.map(wch=>({wch}));XLSX.utils.book_append_sheet(book,sheet,name)};
-  add('Claims',rows,[11,18,24,24,20,11,20,14,11]);
+  add('Claims',rows,[11,18,8,24,28,17,17,20,11,20,14,11]);
   add('By month',byMonth(),[18,8,12,12,12,14]);
   if(me.is_admin&&!filter.branch)add('By branch',byBranch(),[22,8,12,12,12,14]);
   XLSX.writeFile(book,`agico-claims-${filter.month||'all'}.xlsx`);
 }
+// Same A4 landscape layout as DUA. CNICs are left out; the Excel file has them.
+async function pdf(){
+  const{Pdf}=await import(PDF_LIB);
+  const a=shown(),doc=new Pdf({title:'AGICO claims'}),cols=[10,32,70,88,150,230];
+  const line=(p,y,cells)=>cells.forEach((t,i)=>p.text(String(t),cols[i],y,{font:'helv',size:8}));
+  const name=bname(me.is_admin?filter.branch:me.branch_id);
+  for(let start=0;start===0||start<a.length;start+=32){
+    const p=doc.addPage(297,210);
+    p.text(`AGICO claims${name?', '+name:''}: ${a.length}, ${num(sum(a))}`,10,12,{size:11});
+    line(p,20,['Date','Claim number','Folio','Employee','Patient','Amount / status']);
+    a.slice(start,start+32).forEach((c,i)=>line(p,26+i*5.5,[c.claim_date,c.claim_no,c.folio||'-',(c.employee_name||'-').slice(0,34),(c.patient_name||'-').slice(0,44),`${num(c.amount||0)} ${c.stage}`]));
+  }
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(doc.toBlob());
+  link.download=`agico-claims-${filter.month||'all'}.pdf`;
+  document.body.append(link);link.click();link.remove();
+}
+async function details(row,c){
+  if(row.nextElementSibling?.className==='info')return row.nextElementSibling.remove();
+  const info=document.createElement('tr');info.className='info';info.innerHTML='<td colspan="7">Loading…</td>';row.after(info);
+  const[e,h]=await Promise.all([db.from('emails').select('sent_at,kind,subject').eq('claim_id',c.id).order('sent_at'),db.from('revisions').select('changed_at,field,old_value,new_value').eq('claim_id',c.id).order('changed_at')]);
+  const fields=[['On portal',c.p.checked_at?`${label(c.stage)}, account ${c.p.portal_account??'-'}, checked ${when(c.p.checked_at)}`:'Not checked'],['Claim number',c.claim_no],['Folio',c.folio],['Employee',c.employee_name],['Patient',c.patient_name],['Employee CNIC',c.employee_cnic],['Patient CNIC',c.patient_cnic]];
+  if(c.p.paid_amount!=null)fields.push(['Paid',rs(c.p.paid_amount)]);
+  info.firstChild.innerHTML=`<dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'Not read')}</dd>`).join('')}</dl>
+  <h2>E-mails</h2><ul>${(e.data||[]).map(m=>`<li>${when(m.sent_at)}, ${esc(m.kind)}: ${esc(m.subject)}</li>`).join('')}</ul>
+  <h2>History</h2><ul>${(h.data||[]).map(r=>`<li>${when(r.changed_at)}: ${esc(r.field.replace(/_/g,' '))} ${esc(r.old_value??'empty')} → ${esc(r.new_value??'empty')}</li>`).join('')}</ul>${e.error||h.error?'<p>Some details could not load.</p>':''}`;
+}
 function list(){
-  const a=shown(),max=printing?a.length:200;
-  document.getElementById('list').innerHTML=a.length?`<p style="padding:0 .7rem">${a.length} claims, ${rs(sum(a))}</p><table><tr><th>Date</th><th>Claim</th><th>Patient</th>${me.is_admin?'<th>Branch</th>':''}<th class="n">Amount</th><th>Status</th><th>Cheque</th></tr>${a.slice(0,max).map(c=>`<tr><td>${c.claim_date}</td><td>${c.claim_no}</td><td>${esc(c.patient_name)}</td>${me.is_admin?`<td>${esc(bname(c.branch_id))}</td>`:''}<td class="n">${rs(c.amount||0)}</td><td>${esc(label(c.stage))}</td><td>${esc(c.p.cheque_no)}</td></tr>`).join('')}</table>${a.length>max?`<p style="padding:0 .7rem">Showing ${max} of ${a.length}. Downloads include all of them.</p>`:''}`:'<p style="padding:0 .7rem">No claims match. Clear the search or choose another month.</p>';
+  const a=shown(),max=200,box=document.getElementById('list');
+  box.innerHTML=a.length?`<p style="padding:0 .7rem">${a.length} claims, ${rs(sum(a))}</p><table><tr><th>Date</th><th>Claim</th><th>Patient</th>${me.is_admin?'<th>Branch</th>':''}<th class="n">Amount</th><th>Status</th><th>Cheque</th></tr>${a.slice(0,max).map((c,i)=>`<tr><td>${c.claim_date}</td><td><button class="link" data-i="${i}">${c.claim_no}</button></td><td>${esc(c.patient_name)}</td>${me.is_admin?`<td>${esc(bname(c.branch_id))}</td>`:''}<td class="n">${rs(c.amount||0)}</td><td>${esc(label(c.stage))}</td><td>${esc(c.p.cheque_no)}</td></tr>`).join('')}</table>${a.length>max?`<p style="padding:0 .7rem">Showing ${max} of ${a.length}. Downloads include all of them.</p>`:''}`:'<p style="padding:0 .7rem">No claims match. Clear the search or choose another month.</p>';
+  box.querySelectorAll('[data-i]').forEach(el=>el.onclick=()=>details(el.closest('tr'),a[el.dataset.i]));
 }
 start().catch(e=>page('Could not load',`<p>${esc(e.message)}. Reload the page to try again.</p>`));
 </script></html>
