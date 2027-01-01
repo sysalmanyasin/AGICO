@@ -64,7 +64,22 @@ tr:last-child td{border:0}
 .actions{display:flex;gap:.5rem;flex-wrap:wrap;justify-content:flex-end}
 .card-page{max-width:30rem;margin:15vh auto;padding:2rem 1.5rem;background:var(--paper);border:1px solid var(--line);border-radius:12px}
 .card-page h1{margin-bottom:.75rem}
+.signin{min-height:100vh;display:grid;place-items:center;padding:1.25rem}
+.signin-card{display:grid;grid-template-columns:1fr 1fr;width:100%;max-width:52rem;background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.signin-side{background:#0f3d39;color:#fff;padding:3rem 2.5rem}
+.signin-side h1{font-size:2.1rem;font-weight:500}.signin-side p{color:#b9d3ce;margin:.75rem 0 2.5rem}
+.signin-side ol{list-style:none;margin:0;padding:0}
+.signin-side li{position:relative;padding:0 0 1.5rem 1.9rem}.signin-side li:last-child{padding:0 0 0 1.9rem}
+.signin-side li::before{content:"";position:absolute;left:0;top:.4rem;width:.75rem;height:.75rem;border-radius:50%;border:2px solid #b9d3ce}
+.signin-side li:last-child::before{background:#5fcb9b;border-color:#5fcb9b}
+.signin-side li:not(:last-child)::after{content:"";position:absolute;left:.33rem;top:1.25rem;bottom:-.3rem;width:2px;background:#ffffff33}
+.signin-form{padding:3rem 2.5rem;align-self:center}
+.signin-form h2{margin:0;font-size:1.5rem}.signin-form p{color:var(--mute);margin:.5rem 0 1.5rem}
+.signin-form button{width:100%;min-height:3.25rem}
+.signin-form .small{font-size:.9rem;margin:1.5rem 0 0}.signin-form .bad{color:var(--s-rejected)}
 @media(max-width:640px){
+ .signin{place-items:start stretch;padding:.85rem}
+ .signin-card{grid-template-columns:1fr}.signin-side,.signin-form{padding:1.75rem 1.5rem}.signin-side p{margin-bottom:1.5rem}
  .wrap{padding:0 .85rem}
  .top .wrap{flex-wrap:wrap;gap:0 .5rem;padding-block:.6rem}
  .brand{flex:1}nav{order:3;flex-basis:100%;margin-top:.4rem}nav button{flex:1}
