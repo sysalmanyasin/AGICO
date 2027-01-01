@@ -1,0 +1,37 @@
+name: Claim check
+on:
+  schedule:
+    - cron: '0 11 * * *' # 4:00 pm Pakistan time
+  workflow_dispatch:
+    inputs:
+      claims:
+        description: Claim numbers separated by commas, or the word all or open
+        required: true
+        default: open
+permissions:
+  contents: read
+concurrency:
+  group: claim-check
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      # DUA's checker, pinned to one commit and pointed at the Agico Claims database.
+      - name: Fetch checker
+        run: |
+          curl -sfL -o claim_check.py https://raw.githubusercontent.com/sysalmanyasin/dua/0b3b98588780b67083688ed3955002793effc6a0/portal-check/claim_check.py
+          sed -i 's|^SUPABASE = .*|SUPABASE = "https://andbutnjkymspktcwgft.supabase.co"|; s|^API_KEY = .*|API_KEY = "sb_publishable_51GhhV5b_ikNt2oV-10sBw_BSVB6a54"|' claim_check.py
+          grep -q andbutnjkymspktcwgft claim_check.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright && playwright install --with-deps chromium
+      - run: python claim_check.py
+        env:
+          PYTHONUNBUFFERED: '1'
+          CHECK_KEY: ${{ secrets.CHECK_KEY }}
+          AGICO_USER_1: ${{ secrets.AGICO_USER_1 }}
+          AGICO_PASS_1: ${{ secrets.AGICO_PASS_1 }}
+          AGICO_USER_2: ${{ secrets.AGICO_USER_2 }}
+          AGICO_PASS_2: ${{ secrets.AGICO_PASS_2 }}
