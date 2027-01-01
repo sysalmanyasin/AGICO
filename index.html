@@ -5,7 +5,7 @@
 @media screen and (prefers-color-scheme:dark){:root{--bg:#0c1a18;--paper:#132724;--ink:#e4f0ed;--mute:#98b3ad;--line:#294541;--blue:#8bbcf5;--amber:#f0b45a;--red:#ff9296;--green:#63d3a8;color-scheme:dark}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
 main{max-width:60rem;margin:auto;padding:1rem}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;border-bottom:2px solid var(--ink);padding-bottom:.6rem}
-h1{font-size:1.6rem;font-weight:800;margin:0}a{color:var(--blue)}summary{cursor:pointer;font-weight:600;margin:.8rem 0}
+h1{font-size:1.6rem;font-weight:800;margin:0}h2{font-size:1.05rem;margin:1rem 0 .3rem}a{color:var(--blue)}summary{cursor:pointer;font-weight:600;margin:.8rem 0}
 button,input,select{font:inherit;padding:.5rem .8rem;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink)}
 button{cursor:pointer;font-weight:600}.go{background:var(--ink);color:var(--bg)}
 .pipe{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:2px;margin:1rem 0}
@@ -26,7 +26,7 @@ const rs=n=>'Rs '+Math.round(n).toLocaleString('en-PK');
 const STAGES=[['Not checked','--mute'],['Pending bill','--amber'],['UNDER PROCESS','--blue'],['CLEARED FOR PAYMENT','--blue'],['CHEQUE GENERATED','--green'],['REJECTED','--red'],['Not found','--red']];
 const label=s=>s[0]+s.slice(1).toLowerCase();
 const monthName=m=>new Date(m+'-15').toLocaleString('en-GB',{month:'long',year:'numeric'});
-let me,branches,claims,boxes=[],members=[],codes=[],filter={branch:0,stage:'',month:'',q:''},printing=false,open=false;
+let me,branches,claims,boxes=[],members=[],codes=[],filter={branch:0,stage:'',month:'',q:''},printing=false,open={};
 const code=new URLSearchParams(location.search).get('join');
 if(code)sessionStorage.setItem('join',code);
 
@@ -53,9 +53,19 @@ async function start(){
 }
 async function loadUsers(){[members,codes]=await Promise.all([all('members','*'),db.rpc('invite_codes').then(r=>r.data||[])])}
 const bname=id=>branches.find(b=>b.id===id)?.name||'';
-const inBranch=()=>claims.filter(c=>(!filter.branch||c.branch_id===filter.branch)&&(!filter.month||c.claim_date.startsWith(filter.month)));
+const ofBranch=()=>claims.filter(c=>!filter.branch||c.branch_id===filter.branch);
+const inBranch=()=>ofBranch().filter(c=>!filter.month||c.claim_date.startsWith(filter.month));
 function shown(){const q=filter.q.toLowerCase();return inBranch().filter(c=>(!filter.stage||c.stage===filter.stage)&&(c.claim_no+' '+(c.patient_name||'')+' '+(c.employee_name||'')).toLowerCase().includes(q))}
+const sum=a=>a.reduce((t,c)=>t+Number(c.amount||0),0);
+const totals=a=>({Claims:a.length,Amount:sum(a),Paid:sum(a.filter(c=>c.stage==='CHEQUE GENERATED')),Rejected:sum(a.filter(c=>c.stage==='REJECTED')),'Not yet paid':sum(a.filter(c=>c.stage!=='CHEQUE GENERATED'&&c.stage!=='REJECTED'))});
+const byMonth=()=>[...new Set(ofBranch().map(c=>c.claim_date.slice(0,7)))].map(m=>({Month:monthName(m),...totals(ofBranch().filter(c=>c.claim_date.startsWith(m)))}));
+const byBranch=()=>branches.map(b=>({Branch:b.name,...totals(claims.filter(c=>c.branch_id===b.id&&(!filter.month||c.claim_date.startsWith(filter.month))))})).filter(r=>r.Claims);
 
+function report(title,rows){
+  if(!rows.length)return '';
+  const keys=Object.keys(rows[0]);
+  return `<h2>${title}</h2><div class="wrap"><table><tr>${keys.map((k,i)=>`<th class="${i?'n':''}">${k}</th>`).join('')}</tr>${rows.map(r=>`<tr>${keys.map((k,i)=>`<td class="${i?'n':''}">${!i?esc(r[k]):k==='Claims'?r[k]:rs(r[k])}</td>`).join('')}</tr>`).join('')}</table></div>`;
+}
 function mailLine(){
   const box=boxes.find(b=>b.branch_id===me.branch_id);
   if(!box)return '<p class="mail"><a href="connect.html">Connect Gmail</a> to bring in your claims.</p>';
@@ -65,14 +75,15 @@ function mailLine(){
 }
 function usersTable(){
   const waiting=members.filter(m=>!m.approved).length;
-  return `<details id="users" ${open||waiting?'open':''}><summary>Branch users${waiting?` (${waiting} waiting for approval)`:''}</summary><div class="wrap"><table>${branches.map(b=>{const m=members.find(x=>x.branch_id===b.id),x=boxes.find(x=>x.branch_id===b.id);return `<tr><td>${esc(b.name)}</td><td>${m?esc(m.email):'No user yet'}</td><td>${x?(x.error?esc(x.error):'Mail connected'):m?'Mail not connected':''}</td><td>${!m?`<button data-copy="${esc(codes.find(c=>c.branch_id===b.id)?.code)}">Copy invite link</button>`:m.approved?'Approved':`<button class="go" data-ok="${m.user_id}">Approve</button> <button data-no="${m.user_id}">Reject</button>`}</td></tr>`}).join('')}</table></div></details>`;
+  return `<details data-k="users" ${open.users||waiting?'open':''}><summary>Branch users${waiting?` (${waiting} waiting for approval)`:''}</summary><div class="wrap"><table>${branches.map(b=>{const m=members.find(x=>x.branch_id===b.id),x=boxes.find(x=>x.branch_id===b.id);return `<tr><td>${esc(b.name)}</td><td>${m?esc(m.email):'No user yet'}</td><td>${x?(x.error?esc(x.error):'Mail connected'):m?'Mail not connected':''}</td><td>${!m?`<button data-copy="${esc(codes.find(c=>c.branch_id===b.id)?.code)}">Copy invite link</button>`:m.approved?'Approved':`<button class="go" data-ok="${m.user_id}">Approve</button> <button data-no="${m.user_id}">Reject</button>`}</td></tr>`}).join('')}</table></div></details>`;
 }
 function render(){
   const mine=inBranch();
   const months=[...new Set(claims.map(c=>c.claim_date.slice(0,7)))];
   page(me.is_admin?'All branches':bname(me.branch_id),`${mailLine()}${me.is_admin?usersTable():''}
   <div class="row"><select id="m" aria-label="Month"><option value="">All months</option>${months.map(m=>`<option value="${m}" ${filter.month===m?'selected':''}>${monthName(m)}</option>`).join('')}</select>${me.is_admin?`<select id="b" aria-label="Branch"><option value="0">All branches</option>${branches.map(b=>`<option value="${b.id}" ${filter.branch===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select>`:''}</div>
-  <div class="pipe">${STAGES.map(([s,col])=>{const a=mine.filter(c=>c.stage===s);return a.length||filter.stage===s?`<button style="--c:var(${col})" data-s="${s}" aria-pressed="${filter.stage===s}">${label(s)}<b>${rs(a.reduce((t,c)=>t+Number(c.amount||0),0))}</b>${a.length} claims</button>`:''}).join('')}</div>
+  <div class="pipe">${STAGES.map(([s,col])=>{const a=mine.filter(c=>c.stage===s);return a.length||filter.stage===s?`<button style="--c:var(${col})" data-s="${s}" aria-pressed="${filter.stage===s}">${label(s)}<b>${rs(sum(a))}</b>${a.length} claims</button>`:''}).join('')}</div>
+  <details data-k="reports" ${open.reports?'open':''}><summary>Reports</summary>${me.is_admin&&!filter.branch?report('By branch',byBranch()):''}${report('By month',byMonth())}</details>
   <div class="row"><input id="q" placeholder="Search claim number or name" aria-label="Search claims" value="${esc(filter.q)}"><button id="xl">Download Excel</button><button id="pdf">Save as PDF</button></div>
   <div class="wrap" id="list"></div>`);
   const $=id=>document.getElementById(id);
@@ -80,7 +91,7 @@ function render(){
   $('q').oninput=e=>{filter.q=e.target.value;list()};
   $('m').onchange=e=>{filter.month=e.target.value;render()};
   if($('b'))$('b').onchange=e=>{filter.branch=+e.target.value;render()};
-  if($('users'))$('users').ontoggle=e=>open=e.target.open;
+  app.querySelectorAll('details').forEach(d=>d.ontoggle=()=>open[d.dataset.k]=d.open);
   $('xl').onclick=excel;
   $('pdf').onclick=()=>{printing=true;list();setTimeout(()=>window.print(),100)};
   app.querySelectorAll('[data-copy]').forEach(el=>el.onclick=async()=>{await navigator.clipboard.writeText(location.origin+location.pathname+'?join='+el.dataset.copy);el.textContent='Link copied'});
@@ -90,15 +101,16 @@ function render(){
 window.onafterprint=()=>{printing=false;list()};
 function excel(){
   const rows=shown().map(c=>({Date:c.claim_date,Claim:c.claim_no,Patient:c.patient_name||'',Employee:c.employee_name||'',Branch:bname(c.branch_id),Amount:Number(c.amount||0),Status:label(c.stage),Cheque:c.p.cheque_no||'',Paid:c.p.paid_amount==null?'':Number(c.p.paid_amount)}));
-  const book=XLSX.utils.book_new(),sheet=XLSX.utils.json_to_sheet(rows);
-  sheet['!cols']=[11,18,24,24,20,11,20,14,11].map(wch=>({wch}));
-  XLSX.utils.book_append_sheet(book,sheet,'Claims');
+  const book=XLSX.utils.book_new();
+  const add=(name,data,widths)=>{const sheet=XLSX.utils.json_to_sheet(data);sheet['!cols']=widths.map(wch=>({wch}));XLSX.utils.book_append_sheet(book,sheet,name)};
+  add('Claims',rows,[11,18,24,24,20,11,20,14,11]);
+  add('By month',byMonth(),[18,8,12,12,12,14]);
+  if(me.is_admin&&!filter.branch)add('By branch',byBranch(),[22,8,12,12,12,14]);
   XLSX.writeFile(book,`agico-claims-${filter.month||'all'}.xlsx`);
 }
 function list(){
   const a=shown(),max=printing?a.length:200;
-  const total=a.reduce((t,c)=>t+Number(c.amount||0),0);
-  document.getElementById('list').innerHTML=a.length?`<p style="padding:0 .7rem">${a.length} claims, ${rs(total)}</p><table><tr><th>Date</th><th>Claim</th><th>Patient</th>${me.is_admin?'<th>Branch</th>':''}<th class="n">Amount</th><th>Status</th><th>Cheque</th></tr>${a.slice(0,max).map(c=>`<tr><td>${c.claim_date}</td><td>${c.claim_no}</td><td>${esc(c.patient_name)}</td>${me.is_admin?`<td>${esc(bname(c.branch_id))}</td>`:''}<td class="n">${rs(c.amount||0)}</td><td>${esc(label(c.stage))}</td><td>${esc(c.p.cheque_no)}</td></tr>`).join('')}</table>${a.length>max?`<p style="padding:0 .7rem">Showing ${max} of ${a.length}. Downloads include all of them.</p>`:''}`:'<p style="padding:0 .7rem">No claims match. Clear the search or choose another month.</p>';
+  document.getElementById('list').innerHTML=a.length?`<p style="padding:0 .7rem">${a.length} claims, ${rs(sum(a))}</p><table><tr><th>Date</th><th>Claim</th><th>Patient</th>${me.is_admin?'<th>Branch</th>':''}<th class="n">Amount</th><th>Status</th><th>Cheque</th></tr>${a.slice(0,max).map(c=>`<tr><td>${c.claim_date}</td><td>${c.claim_no}</td><td>${esc(c.patient_name)}</td>${me.is_admin?`<td>${esc(bname(c.branch_id))}</td>`:''}<td class="n">${rs(c.amount||0)}</td><td>${esc(label(c.stage))}</td><td>${esc(c.p.cheque_no)}</td></tr>`).join('')}</table>${a.length>max?`<p style="padding:0 .7rem">Showing ${max} of ${a.length}. Downloads include all of them.</p>`:''}`:'<p style="padding:0 .7rem">No claims match. Clear the search or choose another month.</p>';
 }
 start().catch(e=>page('Could not load',`<p>${esc(e.message)}. Reload the page to try again.</p>`));
 </script></html>
