@@ -32,10 +32,23 @@ function notice(title,body,signedIn=true){
   if($('out'))$('out').onclick=signOut;
 }
 
+// The address is sent back without any "#": Google's answer is added after it, and "##" cannot be read.
+function signInScreen(){
+  const failed=new URLSearchParams(location.hash.replace(/^#+/,'')).get('error_description');
+  app.innerHTML=`<main class="signin"><section class="signin-card">
+    <div class="signin-side"><h1>AGICO Claims</h1><p>See your branch’s claims and where each payment has reached.</p>
+      <ol><li>Claim arrives by e-mail</li><li>Checked on the AGICO portal</li><li>Cheque generated</li></ol></div>
+    <div class="signin-form"><h2>Sign in</h2><p>Use your branch’s Google account.</p>
+      ${failed?`<p class="bad" role="alert">Sign-in did not finish: ${esc(failed)}. Try again.</p>`:''}
+      <button class="primary" id="in">Continue with Google</button>
+      <p class="small">New here? Open the invite link from your admin first.</p></div>
+  </section></main>`;
+  $('in').onclick=async()=>{const{error}=await db.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)alert('Could not start sign-in. '+error.message)};
+}
+
 async function start(){
   const{data:{session}}=await db.auth.getSession();
-  if(!session){notice('AGICO Claims','<p>See your branch’s claims and where each payment has reached.</p><button class="primary" id="in">Sign in with Google</button>',false);
-    $('in').onclick=()=>db.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.href}});return}
+  if(!session)return signInScreen();
   const invite=sessionStorage.getItem('join');
   if(invite){const{error}=await db.rpc('join_branch',{p_code:invite});sessionStorage.removeItem('join');if(error)return notice('Could not join',`<p>${esc(error.message)}</p>`)}
   branches=await all('branches','*','id');
