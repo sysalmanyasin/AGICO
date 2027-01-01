@@ -119,8 +119,9 @@ function claimsView(){
 // Redraws the parts that follow the filters, leaving the inputs (and the cursor) alone.
 function update(){
   const base=filterClaims(claims,{...filter,stage:''}),stages=stageTotals(base),t=totals(base);
-  $('summary').innerHTML=`<div class="figure">${rs(t.unpaid)}</div><p>not yet paid, from ${plural(t.count)} worth ${rs(t.amount)}</p>
-    <div class="track" role="img" aria-label="${esc(stages.filter(s=>s.count).map(s=>`${label(s.stage)} ${rs(s.amount)}`).join(', ')||'No claims')}">${stages.filter(s=>s.amount>0).map(s=>`<span style="${colour(s.stage)};flex:${s.amount} 1 0" title="${esc(label(s.stage))}: ${rs(s.amount)}"></span>`).join('')}</div>`;
+  const unknown=t.count>0&&base.every(c=>c.stage==='Not checked');
+  $('summary').innerHTML=`<div class="figure">${rs(t.unpaid)}</div><p>${unknown?`in ${plural(t.count)}. None has been checked on the AGICO portal yet, so what has been paid is not known.`:`not yet paid, from ${plural(t.count)} worth ${rs(t.amount)}`}</p>
+    <div ${unknown?'hidden ':''}class="track" role="img" aria-label="${esc(stages.filter(s=>s.count).map(s=>`${label(s.stage)} ${rs(s.amount)}`).join(', ')||'No claims')}">${stages.filter(s=>s.amount>0).map(s=>`<span style="${colour(s.stage)};flex:${s.amount} 1 0" title="${esc(label(s.stage))}: ${rs(s.amount)}"></span>`).join('')}</div>`;
   $('stages').innerHTML=[{stage:'',count:t.count,amount:t.amount},...stages].map(s=>`<button class="${s.count?'':'none'}" style="${s.stage?colour(s.stage):'--c:var(--accent)'}" data-s="${esc(s.stage)}" aria-pressed="${filter.stage===s.stage}"><span>${s.stage?esc(label(s.stage)):'All claims'}</span><b>${rs(s.amount)}</b><small>${plural(s.count)}</small></button>`).join('');
   $('stages').querySelectorAll('button').forEach(el=>el.onclick=()=>{const s=el.dataset.s;filter.stage=filter.stage===s?'':s;limit=PAGE;update();$('stages').querySelector(`[data-s="${CSS.escape(s)}"]`).focus()});
   list();
@@ -131,7 +132,7 @@ function list(){
   box.innerHTML=`<p class="count" role="status">${plural(a.length)}, ${rs(totals(a).amount)}</p>
   <div class="sheet">${a.length?a.slice(0,limit).map((c,i)=>`<div class="claim"><button data-i="${i}" aria-expanded="false">
     <strong>${esc(c.patient_name||'Patient not read')}</strong><span class="amount">${rs(c.amount)}</span>
-    <small>${day(c.claim_date)} · ${esc(c.claim_no)}${me.is_admin?' · '+esc(bname(c.branch_id)):''}${c.p.cheque_no?' · Cheque '+esc(c.p.cheque_no):''}</small>
+    <small><span>${day(c.claim_date)}</span><span>${esc(c.claim_no)}</span>${me.is_admin?`<span>${esc(bname(c.branch_id))}</span>`:''}${c.p.cheque_no?`<span>Cheque ${esc(c.p.cheque_no)}</span>`:''}</small>
     <span class="status" style="${colour(c.stage)}">${esc(label(c.stage))}</span></button></div>`).join(''):`<p class="empty">No claims match. Clear the search or filters, or choose another month.</p>`}</div>
   ${a.length>limit?`<button class="load" id="load">Show ${Math.min(PAGE,a.length-limit)} more of ${num(a.length-limit)}</button>`:''}`;
   box.querySelectorAll('[data-i]').forEach(el=>el.onclick=()=>details(el,a[el.dataset.i]));
@@ -146,7 +147,7 @@ async function details(button,c){
   const fields=[['On portal',c.p.checked_at?`${label(c.stage)}, account ${c.p.portal_account??'-'}, checked ${when(c.p.checked_at)}`:'Not checked'],['Claim number',c.claim_no],['Folio',c.folio],['Employee',c.employee_name],['Patient',c.patient_name],['Employee CNIC',c.employee_cnic],['Patient CNIC',c.patient_cnic]];
   if(c.p.paid_amount!=null)fields.push(['Paid',rs(c.p.paid_amount)]);
   const items=(a,fn)=>a?.length?`<ul>${a.map(fn).join('')}</ul>`:'<p class="count">None yet.</p>';
-  info.innerHTML=`<dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'Not read')}</dd>`).join('')}</dl>
+  info.innerHTML=`<dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'Not available')}</dd>`).join('')}</dl>
   <h3>E-mails</h3>${items(e.data,m=>`<li>${when(m.sent_at)}, ${esc(m.kind)}: ${esc(m.subject)}</li>`)}
   <h3>History</h3>${items(h.data,r=>`<li>${when(r.changed_at)}: ${esc(r.field.replace(/_/g,' '))} ${esc(r.old_value??'empty')} → ${esc(r.new_value??'empty')}</li>`)}${e.error||h.error?'<p>Some details could not load.</p>':''}`;
 }
@@ -158,7 +159,8 @@ const byBranch=()=>branches.map(b=>({Branch:b.name,...row(filterClaims(claims,{b
 
 function table(title,rows){
   const keys=rows.length?Object.keys(rows[0]):[];
-  return `<h2>${title}</h2><div class="sheet">${rows.length?`<table><tr>${keys.map(k=>`<th>${k}</th>`).join('')}</tr>${rows.map(r=>`<tr>${keys.map((k,i)=>`<td data-label="${k}">${!i?esc(r[k]):k==='Claims'?num(r[k]):rs(r[k])}</td>`).join('')}</tr>`).join('')}</table>`:'<p class="empty">No claims yet.</p>'}</div>`;
+  const total=rows.length>1?Object.fromEntries(keys.map((k,i)=>[k,i?rows.reduce((n,r)=>n+r[k],0):'Total'])):null;
+  return `<h2>${title}</h2><div class="sheet">${rows.length?`<table><tr>${keys.map(k=>`<th>${k}</th>`).join('')}</tr>${[...rows,...(total?[total]:[])].map(r=>`<tr class="${r===total?'total':r.Claims?'':'none'}">${keys.map((k,i)=>`<td data-label="${k}">${!i?esc(r[k]):k==='Claims'?num(r[k]):rs(r[k])}</td>`).join('')}</tr>`).join('')}</table>`:'<p class="empty">No claims yet.</p>'}</div>`;
 }
 function reportsView(){
   $('main').innerHTML=(me.is_admin&&!filter.branch?table(`By branch${filter.month?', '+monthName(filter.month):''}`,byBranch()):'')+table(`By month${me.is_admin&&filter.branch?', '+esc(bname(filter.branch)):''}`,byMonth());
@@ -168,7 +170,7 @@ function branchesView(){
   const list=branches.filter(b=>!filter.branch||b.id===filter.branch);
   $('main').innerHTML=`<h2>Branches</h2><div class="sheet">${list.map(b=>{
     const m=members.find(x=>x.branch_id===b.id),box=boxes.find(x=>x.branch_id===b.id),t=totals(filterClaims(claims,{branch:b.id,month:filter.month}));
-    return `<div class="branch"><div><strong>${esc(b.name)}</strong><p>${m?esc(m.email):'No user yet'}</p><p class="${box?.error?'bad':''}">${box?(box.error?esc(box.error):'Mail connected'):'Mail not connected'}</p></div>
+    return `<div class="branch${t.count?'':' none'}"><div><strong>${esc(b.name)}</strong><p>${m?esc(m.email):'No user yet'}</p><p class="${box?.error?'bad':''}">${box?(box.error?esc(box.error):'Mail connected'):'Mail not connected'}</p></div>
     <div><strong>${rs(t.unpaid)}</strong><p>not yet paid, ${plural(t.count)}</p></div>
     <div class="actions">${!m?`<button data-copy="${esc(codes.find(c=>c.branch_id===b.id)?.code)}">Copy invite link</button>`:m.approved?'':`<button class="primary" data-ok="${m.user_id}">Approve</button><button data-no="${m.user_id}">Reject</button>`}<button class="quiet" data-see="${b.id}">View claims</button></div></div>`}).join('')}</div>`;
   const main=$('main');
