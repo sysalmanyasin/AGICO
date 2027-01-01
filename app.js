@@ -51,13 +51,14 @@ async function loadUsers(){[members,codes]=await Promise.all([all('members','*',
 const bname=id=>branches.find(b=>b.id===id)?.name||'';
 const shown=()=>filterClaims(claims,filter);
 
+// A mailbox link shows only when there is something to fix: not connected yet, or stopped syncing.
 function mailLine(){
   const box=boxes.find(b=>b.branch_id===me.branch_id);
-  if(!box)return me.branch_id?'<p><a href="connect.html">Connect Gmail</a> to bring in your claims.</p>':'';
-  if(box.error)return '<p class="bad">Your mail stopped syncing. <a href="connect.html">Reconnect Gmail</a></p>';
-  const min=box.last_synced_at?Math.round((Date.now()-new Date(box.last_synced_at))/60000):null;
-  const ago=min===null?'':min<1?', checked just now':min<60?`, checked ${min} min ago`:`, checked ${when(box.last_synced_at)}`;
-  return `<p>${esc(box.email)}${ago} · <a href="connect.html">Change mailbox</a></p>`;
+  if(!box)return me.branch_id?'<p class="mail"><a href="connect.html">Connect Gmail</a> to bring in your claims.</p>':'';
+  if(box.error)return '<p class="mail bad">Your mail stopped syncing. <a href="connect.html">Reconnect Gmail</a></p>';
+  if(!box.last_synced_at)return '';
+  const min=Math.round((Date.now()-new Date(box.last_synced_at))/60000);
+  return `<p class="mail">Mail checked ${min<1?'just now':min<60?min+' min ago':when(box.last_synced_at)}</p>`;
 }
 
 function shell(){
@@ -65,12 +66,15 @@ function shell(){
   const waiting=members.filter(m=>!m.approved).length;
   const tabs=[['claims','Claims'],['reports','Reports'],...(me.is_admin?[['branches','Branches']]:[])];
   app.innerHTML=`<header class="top"><div class="wrap">
-    <div class="bar"><div class="name"><h1>AGICO Claims${me.is_admin?'':', '+esc(bname(me.branch_id))}</h1>${mailLine()}</div>
+    <div class="brand"><h1>AGICO Claims</h1><p>${me.is_admin?'Admin':esc(bname(me.branch_id))}</p></div>
+    <nav aria-label="Views">${tabs.map(([v,t])=>`<button data-view="${v}">${t}${v==='branches'&&waiting?`<span class="badge" title="Waiting for approval">${waiting}</span>`:''}</button>`).join('')}</nav>
+    <button id="out">Sign out</button>
+  </div></header>
+  <div class="wrap choose">
     ${me.is_admin?`<select id="b" aria-label="Branch"><option value="0">All branches</option>${branches.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select>`:''}
     <select id="m" aria-label="Month"><option value="">All months</option>${months.map(m=>`<option value="${m}">${monthName(m)}</option>`).join('')}</select>
-    <button class="quiet" id="out">Sign out</button></div>
-    <nav aria-label="Views">${tabs.map(([v,t])=>`<button data-view="${v}">${t}${v==='branches'&&waiting?`<span class="badge" title="Waiting for approval">${waiting}</span>`:''}</button>`).join('')}</nav>
-  </div></header><main class="wrap" id="main"></main>`;
+    ${mailLine()}
+  </div><main class="wrap" id="main"></main>`;
   $('out').onclick=signOut;
   $('m').value=filter.month;$('m').onchange=e=>{filter.month=e.target.value;limit=PAGE;draw()};
   if($('b')){$('b').value=filter.branch;$('b').onchange=e=>{filter.branch=+e.target.value;limit=PAGE;draw()}}
@@ -104,7 +108,7 @@ function update(){
   const base=filterClaims(claims,{...filter,stage:''}),stages=stageTotals(base),t=totals(base);
   $('summary').innerHTML=`<div class="figure">${rs(t.unpaid)}</div><p>not yet paid, from ${plural(t.count)} worth ${rs(t.amount)}</p>
     <div class="track" role="img" aria-label="${esc(stages.filter(s=>s.count).map(s=>`${label(s.stage)} ${rs(s.amount)}`).join(', ')||'No claims')}">${stages.filter(s=>s.amount>0).map(s=>`<span style="${colour(s.stage)};flex:${s.amount} 1 0" title="${esc(label(s.stage))}: ${rs(s.amount)}"></span>`).join('')}</div>`;
-  $('stages').innerHTML=[{stage:'',count:t.count,amount:t.amount},...stages].map(s=>`<button style="${s.stage?colour(s.stage):'--c:var(--accent)'}" data-s="${esc(s.stage)}" aria-pressed="${filter.stage===s.stage}"><span>${s.stage?esc(label(s.stage)):'All claims'}</span><b>${rs(s.amount)}</b><small>${plural(s.count)}</small></button>`).join('');
+  $('stages').innerHTML=[{stage:'',count:t.count,amount:t.amount},...stages].map(s=>`<button class="${s.count?'':'none'}" style="${s.stage?colour(s.stage):'--c:var(--accent)'}" data-s="${esc(s.stage)}" aria-pressed="${filter.stage===s.stage}"><span>${s.stage?esc(label(s.stage)):'All claims'}</span><b>${rs(s.amount)}</b><small>${plural(s.count)}</small></button>`).join('');
   $('stages').querySelectorAll('button').forEach(el=>el.onclick=()=>{const s=el.dataset.s;filter.stage=filter.stage===s?'':s;limit=PAGE;update();$('stages').querySelector(`[data-s="${CSS.escape(s)}"]`).focus()});
   list();
 }
