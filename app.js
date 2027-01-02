@@ -1,4 +1,4 @@
-import {join,filterClaims,stageTotals,totals} from './claims.js';
+import {join,filterClaims,stageTotals,totals,share} from './claims.js';
 
 const db=supabase.createClient('https://andbutnjkymspktcwgft.supabase.co','sb_publishable_51GhhV5b_ikNt2oV-10sBw_BSVB6a54');
 // DUA's own PDF writer, pinned to one commit.
@@ -120,10 +120,10 @@ function claimsView(){
 function update(){
   const base=filterClaims(claims,{...filter,stage:''}),stages=stageTotals(base),t=totals(base);
   const unknown=t.count>0&&base.every(c=>c.stage==='Not checked');
-  $('summary').innerHTML=`<div class="figure">${rs(t.unpaid)}</div><p>${unknown?`in ${plural(t.count)}. None has been checked on the AGICO portal yet, so what has been paid is not known.`:`not yet paid, from ${plural(t.count)} worth ${rs(t.amount)}`}</p>
-    <div ${unknown?'hidden ':''}class="track" role="img" aria-label="${esc(stages.filter(s=>s.count).map(s=>`${label(s.stage)} ${rs(s.amount)}`).join(', ')||'No claims')}">${stages.filter(s=>s.amount>0).map(s=>`<span style="${colour(s.stage)};flex:${s.amount} 1 0" title="${esc(label(s.stage))}: ${rs(s.amount)}"></span>`).join('')}</div>`;
-  $('stages').innerHTML=[{stage:'',count:t.count,amount:t.amount},...stages].map(s=>`<button class="${s.count?'':'none'}" style="${s.stage?colour(s.stage):'--c:var(--accent)'}" data-s="${esc(s.stage)}" aria-pressed="${filter.stage===s.stage}"><span>${s.stage?esc(label(s.stage)):'All claims'}</span><b>${rs(s.amount)}</b><small>${plural(s.count)}</small></button>`).join('');
-  $('stages').querySelectorAll('button').forEach(el=>el.onclick=()=>{const s=el.dataset.s;filter.stage=filter.stage===s?'':s;limit=PAGE;update();$('stages').querySelector(`[data-s="${CSS.escape(s)}"]`).focus()});
+  $('summary').innerHTML=`<button class="total" data-s="" aria-pressed="${!filter.stage}"><span class="figure">${rs(t.unpaid)}</span>
+    <span>${unknown?`in ${plural(t.count)}. None has been checked on the AGICO portal yet, so what has been paid is not known.`:`not yet paid, from ${plural(t.count)} worth ${rs(t.amount)}`}</span></button>`;
+  $('stages').innerHTML=stages.map(s=>`<button class="${s.count?'':'none'}" style="${colour(s.stage)}" data-s="${esc(s.stage)}" aria-pressed="${filter.stage===s.stage}"><span>${esc(label(s.stage))}</span><b>${rs(s.amount)}</b><small>${plural(s.count)}</small><i aria-hidden="true"><i style="width:${share(s.amount,t.amount)}%"></i></i></button>`).join('');
+  $('main').querySelectorAll('[data-s]').forEach(el=>el.onclick=()=>{const s=el.dataset.s;filter.stage=filter.stage===s?'':s;limit=PAGE;update();$('main').querySelector(`[data-s="${CSS.escape(s)}"]`).focus()});
   list();
 }
 

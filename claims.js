@@ -28,3 +28,5 @@ export function totals(claims){
   const of=s=>sum(claims.filter(c=>c.stage===s)),amount=sum(claims),paid=of('CHEQUE GENERATED'),rejected=of('REJECTED');
   return{count:claims.length,amount,paid,rejected,unpaid:amount-paid-rejected};
 }
+// Width of a status tile's bar, in percent. Any money at all shows at least a sliver.
+export const share=(amount,total)=>amount>0&&total>0?Math.max(2,Math.round(amount*100/total)):0;

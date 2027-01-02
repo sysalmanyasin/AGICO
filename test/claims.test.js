@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {STATUSES,join,filterClaims,stageTotals,totals} from '../claims.js';
+import {STATUSES,join,filterClaims,stageTotals,totals,share} from '../claims.js';
 
 const raw=[
   {claim_no:'A1',branch_id:1,claim_date:'2026-12-30',amount:'100',patient_name:'SAMINA'},
@@ -34,4 +34,10 @@ test('every known status is listed, unknown ones are added',()=>{
 });
 test('totals',()=>{
   assert.deepEqual(totals(all),{count:4,amount:350,paid:200,rejected:0,unpaid:150});
+});
+test('share of money is a percentage with a visible minimum',()=>{
+  assert.equal(share(0,0),0);
+  assert.equal(share(0,100),0);
+  assert.equal(share(50,200),25);
+  assert.equal(share(1,1000000),2);
 });
