@@ -7,11 +7,11 @@ const db=supabase.createClient('https://andbutnjkymspktcwgft.supabase.co','sb_pu
 const app=document.getElementById('app'),$=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const rs=n=>'Rs '+Math.round(n).toLocaleString('en-PK');
-async function all(t){let o=[];for(let i=0;;i+=1000){const{data,error}=await db.from(t).select('*').range(i,i+999);if(error)throw error;o=o.concat(data);if(data.length<1000)return o}}
+async function all(t,key){let o=[];for(let i=0;;i+=1000){const{data,error}=await db.from(t).select('*').order(key).range(i,i+999);if(error)throw error;o=o.concat(data);if(data.length<1000)return o}}
 async function start(){
   const{data:{session}}=await db.auth.getSession();
   if(!session){app.innerHTML='<button id="in">Sign in with Google</button>';$('in').onclick=()=>db.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});return}
-  const[c,s,b]=await Promise.all([all('claims'),all('portal_status'),all('branches')]);
+  const[c,s,b]=await Promise.all([all('claims','id'),all('portal_status','claim_no'),all('branches','id')]);
   const by=Object.fromEntries(s.map(x=>[x.claim_no,x])),name=Object.fromEntries(b.map(x=>[x.id,x.name]));
   const rows=c.map(x=>({...x,p:by[x.claim_no]||{},st:by[x.claim_no]?.portal_status||'Not checked'})).sort((a,b)=>b.claim_date.localeCompare(a.claim_date));
   const opts=(all,list)=>`<option value="">${all}</option>`+list.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('');

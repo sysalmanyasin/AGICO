@@ -16,7 +16,9 @@ const COLOURS={'Not checked':'none','Pending bill':'pending','UNDER PROCESS':'pr
 const colour=s=>`--c:var(--s-${COLOURS[s]||'none'})`;
 const PAGE=100;
 
-let me,branches,claims,boxes=[],members=[],codes=[],view='claims',limit=PAGE,showMore=false,note='';
+const WARN={enhancement_does_not_add_up:'The enhancement amounts do not add up',original_approval_missing:'The first approval is missing',previous_amount_differs:'The earlier amount in the enhancement differs',two_different_approvals:'Two approvals show different amounts'};
+
+let held=[],me,branches,claims,boxes=[],members=[],codes=[],view='claims',limit=PAGE,showMore=false,note='';
 const blank={q:'',stage:'',from:'',to:'',min:'',max:''};
 const filter={branch:0,month:'',...blank};
 
@@ -62,6 +64,9 @@ async function start(){
 async function loadClaims(){
   const[c,s,m]=await Promise.all([all('claims','*','id'),all('portal_status','*','claim_no'),all('mailboxes','branch_id,email,last_synced_at,error','branch_id')]);
   boxes=m;claims=join(c,s);
+  // Mails the sync could not turn into a claim. A person has to read these.
+  const r=await db.from('emails').select('branch_id,subject,sent_at').eq('status','review').order('sent_at',{ascending:false}).limit(1000);
+  if(r.error)throw r.error;held=r.data;
 }
 async function loadUsers(){[members,codes]=await Promise.all([all('members','*','user_id'),db.rpc('invite_codes').then(r=>r.data||[])])}
 const bname=id=>branches.find(b=>b.id===id)?.name||'';
@@ -80,7 +85,7 @@ function mailLine(){
 function shell(){
   const months=[...new Set(claims.map(c=>c.claim_date.slice(0,7)))];
   const waiting=members.filter(m=>!m.approved).length;
-  const tabs=[['claims','Claims'],['reports','Reports'],...(me.is_admin?[['branches','Branches']]:[])];
+  const tabs=[['claims','Claims'],['reports','Reports'],...(held.length?[['check','To check']]:[]),...(me.is_admin?[['branches','Branches']]:[])];
   app.innerHTML=`<header class="top"><div class="wrap">
     <div class="brand"><h1>AGICO Claims</h1><p>${me.is_admin?'Admin':esc(bname(me.branch_id))}</p></div>
     <nav aria-label="Views">${tabs.map(([v,t])=>`<button data-view="${v}">${t}${v==='branches'&&waiting?`<span class="badge" title="Waiting for approval">${waiting}</span>`:''}</button>`).join('')}</nav>
@@ -122,7 +127,7 @@ async function upload(file){
 
 function draw(){
   app.querySelectorAll('[data-view]').forEach(el=>el.dataset.view===view?el.setAttribute('aria-current','page'):el.removeAttribute('aria-current'));
-  ({claims:claimsView,reports:reportsView,branches:branchesView})[view]();
+  ({claims:claimsView,check:checkView,reports:reportsView,branches:branchesView})[view]();
 }
 
 function claimsView(){
@@ -157,7 +162,7 @@ function list(){
   box.innerHTML=`<p class="count" role="status">${plural(a.length)}, ${rs(totals(a).amount)}</p>
   <div class="sheet">${a.length?a.slice(0,limit).map((c,i)=>`<div class="claim"><button data-i="${i}" aria-expanded="false">
     <strong>${esc(c.patient_name||'Patient not read')}</strong><span class="amount">${rs(c.amount)}</span>
-    <small><span>${day(c.claim_date)}</span><span>${esc(c.claim_no)}</span>${me.is_admin?`<span>${esc(bname(c.branch_id))}</span>`:''}${c.paid?`<span>Paid ${rs(c.paid)}</span>`:''}${c.p.cheque_no?`<span>Cheque ${esc(c.p.cheque_no)}</span>`:''}</small>
+    <small><span>${day(c.claim_date)}</span><span>${esc(c.claim_no)}</span>${me.is_admin?`<span>${esc(bname(c.branch_id))}</span>`:''}${c.paid?`<span>Paid ${rs(c.paid)}</span>`:''}${c.p.cheque_no?`<span>Cheque ${esc(c.p.cheque_no)}</span>`:''}${c.warnings?.length?'<span style="color:var(--s-rejected)">Check this claim</span>':''}</small>
     <span class="status" style="${colour(c.stage)}">${esc(label(c.stage))}</span></button></div>`).join(''):`<p class="empty">No claims match. Clear the search or filters, or choose another month.</p>`}</div>
   ${a.length>limit?`<button class="load" id="load">Show ${Math.min(PAGE,a.length-limit)} more of ${num(a.length-limit)}</button>`:''}`;
   box.querySelectorAll('[data-i]').forEach(el=>el.onclick=()=>details(el,a[el.dataset.i]));
@@ -171,6 +176,7 @@ async function details(button,c){
   const[e,h]=await Promise.all([db.from('emails').select('sent_at,kind,subject').eq('claim_id',c.id).order('sent_at'),db.from('revisions').select('changed_at,field,old_value,new_value').eq('claim_id',c.id).order('changed_at')]);
   const fields=[['On portal',c.p.checked_at?`${label(c.stage)}, ${c.p.portal_list==='file'?'from the portal file':'account '+(c.p.portal_account??'-')}, checked ${when(c.p.checked_at)}`:'Not checked'],['Claim number',c.claim_no],['Folio',c.folio],['Employee',c.employee_name],['Patient',c.patient_name],['Employee CNIC',c.employee_cnic],['Patient CNIC',c.patient_cnic]];
   if(c.paid)fields.push(['Payment',rs(c.paid)],['Cheque',c.p.cheque_no]);
+  if(c.warnings?.length)fields.push(['Please check',c.warnings.map(w=>WARN[w]||w).join('. ')]);
   const items=(a,fn)=>a?.length?`<ul>${a.map(fn).join('')}</ul>`:'<p class="count">None yet.</p>';
   info.innerHTML=`<dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'Not available')}</dd>`).join('')}</dl>
   <h3>E-mails</h3>${items(e.data,m=>`<li>${when(m.sent_at)}, ${esc(m.kind)}: ${esc(m.subject)}</li>`)}
@@ -189,6 +195,11 @@ function table(title,rows){
 }
 function reportsView(){
   $('main').innerHTML=(me.is_admin&&!filter.branch?table(`By branch${filter.month?', '+monthName(filter.month):''}`,byBranch()):'')+table(`By month${me.is_admin&&filter.branch?', '+esc(bname(filter.branch)):''}`,byMonth());
+}
+
+function checkView(){
+  const a=held.filter(m=>(!filter.branch||m.branch_id===filter.branch)&&(!filter.month||m.sent_at.startsWith(filter.month)));
+  $('main').innerHTML=`<h2>E-mails to check</h2><p class="count">${num(a.length)} not added to any claim. Open them in the branch mailbox.</p><div class="sheet">${a.length?`<table><tr><th>Received</th><th>Subject</th><th>Branch</th></tr>${a.map(m=>`<tr><td data-label="Received">${when(m.sent_at)}</td><td data-label="Subject">${esc(m.subject)}</td><td data-label="Branch">${esc(bname(m.branch_id))}</td></tr>`).join('')}</table>`:'<p class="empty">None for this choice.</p>'}</div>`;
 }
 
 function branchesView(){
