@@ -11,8 +11,12 @@ Never commit secrets or real claim, patient or staff data.
 3. Supabase > Authentication: enable Google with that client, and set the Site URL to the Pages address.
 4. The admin signs in once and is then marked as admin in `members`.
 
-## Status
+## How it works
 
-Done: branch tables and row-level security, sign-in, invite links, approval, claim list.
+- `gmail-sync` (Edge Function, run by pg_cron) reads AGICO mail from each connected mailbox, at most once a minute per mailbox, and creates or updates claims. Mails it cannot place are listed under To check.
+- Portal status comes from the admin uploading the portal's payments export. The automated portal check has been removed.
+- `view.html` is a read-only page for supervisors listed in `viewer_emails`.
 
-To do: Connect Gmail and sync, portal check, corrections, review and e-mail screens, exports, backup, history import.
+## Still to do
+
+Corrections, backup, history import, and saving `gmail-sync` (`supabase functions download gmail-sync`) and the later database migrations (`supabase db pull`) in this repo.
