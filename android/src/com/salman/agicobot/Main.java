@@ -2,6 +2,9 @@ package com.salman.agicobot;
 
 import android.app.*;
 import android.content.*;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.*;
 import android.security.keystore.*;
 import android.util.Base64;
@@ -25,20 +28,42 @@ public class Main extends Activity {
 
     public void onCreate(Bundle s) {
         super.onCreate(s);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        getWindow().setStatusBarColor(0xFF0F3D3E);
+        LinearLayout root = column();
         root.setFitsSystemWindows(true);
-        run = button(root, "Run now", new View.OnClickListener() { public void onClick(View v) { start(); } });
-        button(root, "Copy key code", new View.OnClickListener() { public void onClick(View v) { copyKeyCode(); } });
-        button(root, "Allow 3 am run", new View.OnClickListener() { public void onClick(View v) {
+        root.setBackgroundColor(0xFFF4F8F6);
+        LinearLayout head = column(); head.setBackgroundColor(0xFF0F3D3E); head.setPadding(dp(20), dp(18), dp(20), dp(18));
+        head.addView(text("AGICO Bot", 24, Color.WHITE, true));
+        head.addView(text("Claim status sync, every night at 3:00", 14, 0xFFB9D5CC, false));
+        root.addView(head);
+        LinearLayout card = column(); card.setPadding(dp(18), dp(16), dp(18), dp(16)); card.setBackground(shape(Color.WHITE, 0xFFDCE8E3));
+        final TextView headline = text("Ready", 20, 0xFF14232B, true);
+        status = text("", 14, 0xFF4B5E66, false); status.setLineSpacing(0, 1.2f);
+        card.addView(headline); card.addView(status);
+        add(root, card, 16);
+        status.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            public void onTextChanged(CharSequence c, int a, int b, int d) {}
+            public void afterTextChanged(android.text.Editable e) {
+                String t = e.toString();
+                boolean bad = t.contains("failed") || t.contains("Failed") || t.contains("Could not");
+                headline.setText(running ? "Syncing" : bad ? "Needs attention" : t.contains("updated") ? "Synced" : "Ready");
+                headline.setTextColor(bad && !running ? 0xFFA8321F : 0xFF12836A);
+            }
+        });
+        status.setText(prefs().getString("last", "Add your logins in Settings, then tap Run now."));
+        run = button("Run now", 0xFF12836A, 0xFF12836A, Color.WHITE, new View.OnClickListener() { public void onClick(View v) { start(); } });
+        add(root, run, 12);
+        LinearLayout row = new LinearLayout(this);
+        tool(row, "Settings", new View.OnClickListener() { public void onClick(View v) { settings(); } });
+        tool(row, "3 am access", new View.OnClickListener() { public void onClick(View v) {
             startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName()))); } });
-        button(root, "Settings", new View.OnClickListener() { public void onClick(View v) { settings(); } });
-        status = new TextView(this);
-        status.setPadding(24, 16, 24, 16);
-        status.setText(prefs().getString("last", "Add your login in Settings, then tap Run now."));
-        root.addView(status);
+        tool(row, "Key code", new View.OnClickListener() { public void onClick(View v) { copyKeyCode(); } });
+        add(root, row, 8);
         web = new WebView(this);
-        root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout.LayoutParams fill = new LinearLayout.LayoutParams(-1, 0, 1); fill.topMargin = dp(12);
+        root.addView(web, fill);
+        web.setVisibility(View.INVISIBLE);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.addJavascriptInterface(new Bridge(), "Android");
@@ -76,14 +101,32 @@ public class Main extends Activity {
         catch (SecurityException e) { android.util.Log.w("bot", "exact alarms are not allowed", e); }
     }
 
-    Button button(LinearLayout p, String text, View.OnClickListener c) {
-        Button b = new Button(this); b.setText(text); b.setOnClickListener(c); p.addView(b); return b;
+    int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    LinearLayout column() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l; }
+    TextView text(String s, int size, int color, boolean bold) {
+        TextView t = new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return t;
+    }
+    GradientDrawable shape(int fill, int edge) {
+        GradientDrawable g = new GradientDrawable(); g.setColor(fill); g.setCornerRadius(dp(14)); g.setStroke(dp(1), edge); return g;
+    }
+    void add(LinearLayout p, View v, int top) {
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2); l.setMargins(dp(16), dp(top), dp(16), 0); p.addView(v, l);
+    }
+    Button button(String label, int fill, int edge, int color, View.OnClickListener c) {
+        Button b = new Button(this); b.setText(label); b.setAllCaps(false); b.setTextSize(16); b.setTextColor(color);
+        b.setBackground(shape(fill, edge)); b.setStateListAnimator(null); b.setMinHeight(dp(52)); b.setOnClickListener(c); return b;
+    }
+    void tool(LinearLayout row, String label, View.OnClickListener c) {
+        Button b = button(label, Color.TRANSPARENT, 0xFFC5D8D1, 0xFF0F3D3E, c); b.setTextSize(14);
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, -2, 1); l.setMargins(row.getChildCount() == 0 ? 0 : dp(8), 0, 0, 0); row.addView(b, l);
     }
 
     void start() {
         if (get("user").isEmpty() || get("pass").isEmpty()) { settings(); return; }
         account = 0; report = "";
-        running = true; run.setEnabled(false); status.setText("Opening portal");
+        running = true; run.setEnabled(false); run.setAlpha(0.5f); web.setVisibility(View.VISIBLE); status.setText("Opening portal");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         openAccount();
     }
@@ -106,7 +149,7 @@ public class Main extends Activity {
 
     void finishRun(String msg) {
         if (!running) return;
-        running = false; run.setEnabled(true); ui.removeCallbacks(timeout);
+        running = false; run.setEnabled(true); run.setAlpha(1f); web.setVisibility(View.INVISIBLE); ui.removeCallbacks(timeout);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         String line = msg + "\n" + java.text.DateFormat.getDateTimeInstance().format(new java.util.Date());
         status.setText(line);
