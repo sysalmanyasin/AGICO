@@ -1,0 +1,29 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Claim status</title>
+<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:52rem;margin:auto;padding:1rem}button,input,select{font:inherit;padding:.5rem .7rem;margin:0 .3rem .5rem 0}.w{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid #8886;white-space:nowrap}</style>
+<h1>Claim status</h1><div id="app">Loading…</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://andbutnjkymspktcwgft.supabase.co','sb_publishable_51GhhV5b_ikNt2oV-10sBw_BSVB6a54');
+const app=document.getElementById('app'),$=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const rs=n=>'Rs '+Math.round(n).toLocaleString('en-PK');
+async function all(t){let o=[];for(let i=0;;i+=1000){const{data,error}=await db.from(t).select('*').range(i,i+999);if(error)throw error;o=o.concat(data);if(data.length<1000)return o}}
+async function start(){
+  const{data:{session}}=await db.auth.getSession();
+  if(!session){app.innerHTML='<button id="in">Sign in with Google</button>';$('in').onclick=()=>db.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});return}
+  const[c,s,b]=await Promise.all([all('claims'),all('portal_status'),all('branches')]);
+  const by=Object.fromEntries(s.map(x=>[x.claim_no,x])),name=Object.fromEntries(b.map(x=>[x.id,x.name]));
+  const rows=c.map(x=>({...x,p:by[x.claim_no]||{},st:by[x.claim_no]?.portal_status||'Not checked'})).sort((a,b)=>b.claim_date.localeCompare(a.claim_date));
+  const opts=(all,list)=>`<option value="">${all}</option>`+list.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('');
+  app.innerHTML=`<p>${esc(session.user.email)} <button id="out">Sign out</button></p><select id="b" aria-label="Branch">${opts('All branches',b.sort((a,b)=>a.id-b.id).map(x=>[x.id,x.name]))}</select><select id="s" aria-label="Status">${opts('All statuses',[...new Set(rows.map(r=>r.st))].map(v=>[v,v]))}</select><input id="q" placeholder="Claim number or patient" aria-label="Search"><div id="list" class="w"></div>`;
+  const show=()=>{
+    const q=$('q').value.toLowerCase();
+    const a=rows.filter(r=>(!$('b').value||r.branch_id==$('b').value)&&(!$('s').value||r.st===$('s').value)&&(r.claim_no+' '+(r.patient_name||'')).toLowerCase().includes(q));
+    $('list').innerHTML=`<p>${a.length} claims, claimed ${rs(a.reduce((t,r)=>t+Number(r.amount||0),0))}, paid ${rs(a.reduce((t,r)=>t+Number(r.p.paid_amount||0),0))}</p><table><tr><th>Date</th><th>Claim</th><th>Patient</th><th>Branch</th><th>Amount</th><th>Payment</th><th>Status</th></tr>${a.slice(0,200).map(r=>`<tr><td>${r.claim_date}</td><td>${r.claim_no}</td><td>${esc(r.patient_name)}</td><td>${esc(name[r.branch_id])}</td><td>${rs(r.amount||0)}</td><td>${r.p.paid_amount?rs(r.p.paid_amount):'-'}</td><td>${esc(r.st)}</td></tr>`).join('')}</table>${a.length>200?'<p>Showing the newest 200. Search to find others.</p>':''}`;
+  };
+  $('b').onchange=$('s').onchange=$('q').oninput=show;
+  $('out').onclick=async()=>{await db.auth.signOut();location.reload()};
+  show();
+}
+start().catch(e=>app.textContent=e.message+'. Reload the page to try again.');
+</script></html>
