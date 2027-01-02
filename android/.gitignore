@@ -1,0 +1,10 @@
+k.jks
+*.apk
+*.idsig
+*.dex
+obj/
+res/
+assets/parser.js
+assets/xlsx.full.min.js
+xlsx-*.tgz
+package/
