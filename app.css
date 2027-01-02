@@ -30,7 +30,11 @@ main{padding-bottom:4rem}
 .figure{font-size:clamp(2.4rem,9vw,3.6rem);line-height:1.15;color:var(--ink)}
 .stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}
 .stages button{display:grid;align-content:start;text-align:left;gap:.1rem;padding:.75rem .85rem;min-width:0;line-height:1.35}
-.stages button:last-child:nth-child(odd){grid-column:span 2}
+.stages button:last-child:nth-child(4n+1){grid-column:span 4}
+.stages button:last-child:nth-child(4n+2){grid-column:span 3}
+.stages button:last-child:nth-child(4n+3){grid-column:span 2}
+.upload{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;flex-basis:100%;font-size:.9rem;color:var(--mute)}.upload input{flex:1 1 12rem;width:0;max-width:24rem;min-width:0}
+.note{flex-basis:100%;margin:0;font-size:.9rem}.note:empty{display:none}
 .stages span{font-size:.9rem}.stages b{font-size:1.15rem;font-weight:600;overflow-wrap:anywhere}.stages small{color:var(--mute)}
 .stages i{display:block;height:3px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:.45rem}
 .stages i i{height:100%;margin:0;background:var(--c)}
@@ -86,6 +90,7 @@ tr.total{font-weight:600;background:var(--bg)}tr.none td,.branch.none strong{col
  .brand{flex:1}nav{order:3;flex-basis:100%;margin-top:.4rem}nav button{flex:1}
  .choose{padding-top:.85rem}.choose select{flex:1;min-width:0;width:0;padding-inline:.4rem}.mail{flex-basis:100%}
  .stages{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .stages button:last-child:nth-child(n){grid-column:auto}.stages button:last-child:nth-child(odd){grid-column:1/-1}
  .stages button{padding:.6rem .7rem}.stages b{font-size:1.05rem}
  .signin-side{border-right:0;border-bottom:1px solid var(--line)}
  .tools{display:grid;grid-template-columns:repeat(3,1fr)}.tools input{grid-column:1/-1;min-width:0}.tools button{padding-inline:.3rem;font-size:.92rem}
